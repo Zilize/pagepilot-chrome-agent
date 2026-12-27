@@ -1,7 +1,6 @@
 import {
   experimental_createSteering,
   streamText,
-  type ModelMessage,
   type ToolApprovalResponse,
 } from 'ai';
 import type {
@@ -14,7 +13,7 @@ import type {
 } from '../types/messages';
 import { assessToolCallRisk } from '../shared/safety';
 import type { BrowserBridge } from './browserBridge';
-import { compactAgentMessages } from './contextManager';
+import { compactAgentMessages, repairInterruptedModelMessages } from './contextManager';
 import { createLanguageModel } from './llm';
 import { buildSystemPrompt } from './systemPrompt';
 import { createBrowserTools, describeToolCall, summarizeToolOutput } from './tools';
@@ -32,7 +31,10 @@ interface ActiveExecutionContext {
   abortController: AbortController | null;
   steering: ReturnType<typeof experimental_createSteering> | null;
   stepsUsed: number;
+  loopId: number;
   pendingApproval: PendingApproval | null;
+  takeoverRequested: boolean;
+  takeoverReason: string | null;
 }
 
 function makeId(prefix: string): string {
@@ -55,11 +57,18 @@ export class AgentRunner {
     currentActionLabel: null,
     stepCount: 0,
     pendingApproval: null,
+    controlledTabId: null,
+    takeoverReason: null,
   };
 
   constructor(bridge: BrowserBridge, callbacks: RunnerCallbacks) {
     this.bridge = bridge;
     this.callbacks = callbacks;
+    this.bridge.setControlledTabListener((tabId) => {
+      if (this.runState.controlledTabId !== tabId) {
+        this.emitRunState({ controlledTabId: tabId });
+      }
+    });
   }
 
   public getRunState(): ActiveRunState {
@@ -89,7 +98,7 @@ export class AgentRunner {
     if (!trimmed) return;
 
     if (this.activeExec && this.runState.phase !== 'idle') {
-      this.callbacks.onErrorToast('当前有任务正在执行，请先等待完成、处理审批或点击停止。');
+      this.callbacks.onErrorToast('当前有任务正在执行，请先等待完成、交还控制权或点击停止。');
       return;
     }
 
@@ -122,6 +131,8 @@ export class AgentRunner {
     session.modelMessages.push({ role: 'user', content: trimmed });
     this.emitSession(session);
 
+    const lockedTabId = await this.bridge.lockControlledTab();
+
     this.activeExec = {
       session,
       assistantMsg,
@@ -129,8 +140,17 @@ export class AgentRunner {
       abortController: null,
       steering: null,
       stepsUsed: 0,
+      loopId: 0,
       pendingApproval: null,
+      takeoverRequested: false,
+      takeoverReason: null,
     };
+
+    this.emitRunState({
+      sessionId: session.id,
+      controlledTabId: lockedTabId,
+      takeoverReason: null,
+    });
 
     await this.continueLoop();
   }
@@ -156,42 +176,165 @@ export class AgentRunner {
     }
   }
 
+  public async pauseForTakeover(sessionId?: string, reason?: string): Promise<boolean> {
+    const exec = this.activeExec;
+    if (!exec) return false;
+    if (sessionId && exec.session.id !== sessionId) return false;
+    if (this.runState.phase === 'human_takeover' || this.runState.phase === 'idle') {
+      return false;
+    }
+
+    const displayReason =
+      reason ||
+      (this.runState.phase === 'awaiting_approval'
+        ? '页面已解锁，请亲自完成该敏感操作后点击「交还并继续」'
+        : '你已手动接管页面，完成后点击「交还并继续」');
+
+    exec.takeoverReason = displayReason;
+
+    // Unlock the page immediately so the user can interact with zero delay
+    await this.bridge.syncControlOverlay({
+      mode: 'human_takeover',
+      locked: false,
+      status: '手动接管中',
+      showOverlay: exec.settings.showPageOverlay,
+    });
+
+    if (this.runState.phase === 'awaiting_approval') {
+      this.emitRunState({
+        phase: 'human_takeover',
+        currentActionLabel: '你正在手动接管页面',
+        takeoverReason: displayReason,
+      });
+      return true;
+    }
+
+    // Running phase: abort active stream cleanly without terminating the task
+    exec.takeoverRequested = true;
+    this.emitRunState({
+      phase: 'human_takeover',
+      currentActionLabel: '你正在手动接管页面',
+      takeoverReason: displayReason,
+      pendingApproval: null,
+    });
+
+    if (exec.abortController) {
+      exec.abortController.abort('HUMAN_TAKEOVER');
+    }
+    return true;
+  }
+
+  public async resumeFromTakeover(sessionId?: string, note?: string): Promise<boolean> {
+    const exec = this.activeExec;
+    if (!exec || this.runState.phase !== 'human_takeover') return false;
+    if (sessionId && exec.session.id !== sessionId) return false;
+
+    const cleanNote = note?.trim();
+    exec.takeoverRequested = false;
+    exec.takeoverReason = null;
+
+    if (cleanNote) {
+      exec.assistantMsg.steeringNotes = [
+        ...(exec.assistantMsg.steeringNotes ?? []),
+        `交还控制权：${cleanNote}`,
+      ];
+    }
+
+    // Mandatory Re-observe: invalidate stale elementId cache on both Background and Content Script
+    await this.bridge.invalidateSnapshot();
+    const freshTab = await this.bridge.getControlledTabSummary();
+
+    // Re-lock Strategy A overlay before resuming loop
+    await this.bridge.syncControlOverlay({
+      mode: 'running',
+      locked: true,
+      status: '已交还控制权，正在重新读取页面…',
+      showOverlay: exec.settings.showPageOverlay,
+    });
+
+    if (exec.pendingApproval) {
+      const approval = exec.pendingApproval;
+      exec.pendingApproval = null;
+
+      const stepRecord = exec.assistantMsg.steps?.find((s) => s.approvalId === approval.approvalId);
+      if (stepRecord) {
+        stepRecord.status = 'completed';
+        stepRecord.outputSummary = cleanNote
+          ? `用户已手动接管完成（${cleanNote}）`
+          : '用户已手动接管完成此步骤';
+        stepRecord.finishedAt = Date.now();
+      }
+
+      const approvalResponse: ToolApprovalResponse = {
+        type: 'tool-approval-response',
+        approvalId: approval.approvalId,
+        approved: false,
+        reason: `User manually took over the browser to handle this step${cleanNote ? ` (${cleanNote})` : ''}. Current page is "${freshTab.title}" (${freshTab.url}). Previous elementId numbers are invalidated. Do NOT repeat this action; call get_page_state first to observe the latest page state and continue.`,
+      };
+
+      exec.session.modelMessages.push({
+        role: 'tool',
+        content: [approvalResponse],
+      });
+    } else {
+      exec.session.modelMessages = repairInterruptedModelMessages(exec.session.modelMessages);
+      exec.session.modelMessages.push({
+        role: 'user',
+        content: `[系统通知] 用户刚刚手动接管并操作了浏览器页面${cleanNote ? `，补充说明：“${cleanNote}”` : ''}。当前受控页面为「${freshTab.title}」（${freshTab.url}），此前的 elementId 编号已全部失效。请先调用 get_page_state 重新读取最新页面状态，基于真实变化继续推进剩余目标，切勿重复用户已完成的操作。`,
+      });
+    }
+
+    this.emitSession(exec.session);
+    await this.continueLoop();
+    return true;
+  }
+
   public async stopActiveRun(sessionId?: string): Promise<void> {
     if (!this.activeExec) return;
     if (sessionId && this.activeExec.session.id !== sessionId) return;
 
     const exec = this.activeExec;
+    exec.takeoverRequested = false;
+    exec.takeoverReason = null;
+
+    const wasPaused =
+      this.runState.phase === 'awaiting_approval' || this.runState.phase === 'human_takeover';
+
     this.emitRunState({
       phase: 'stopping',
       currentActionLabel: '正在停止…',
       pendingApproval: null,
+      takeoverReason: null,
     });
 
     if (exec.abortController) {
       exec.abortController.abort('USER_STOPPED');
     }
 
-    // If paused awaiting approval, finalize immediately
-    if (exec.pendingApproval) {
-      const approval = exec.pendingApproval;
-      exec.pendingApproval = null;
-      const step = exec.assistantMsg.steps?.find((s) => s.approvalId === approval.approvalId);
-      if (step) {
-        step.status = 'denied';
-        step.outputSummary = '已取消执行';
-        step.finishedAt = Date.now();
+    // If paused (awaiting approval or in human takeover), finalize immediately
+    if (wasPaused || !exec.abortController) {
+      if (exec.pendingApproval) {
+        const approval = exec.pendingApproval;
+        exec.pendingApproval = null;
+        const step = exec.assistantMsg.steps?.find((s) => s.approvalId === approval.approvalId);
+        if (step) {
+          step.status = 'denied';
+          step.outputSummary = '已取消执行';
+          step.finishedAt = Date.now();
+        }
+        exec.session.modelMessages.push({
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: approval.approvalId,
+              approved: false,
+              reason: 'User stopped the task.',
+            } as ToolApprovalResponse,
+          ],
+        });
       }
-      exec.session.modelMessages.push({
-        role: 'tool',
-        content: [
-          {
-            type: 'tool-approval-response',
-            approvalId: approval.approvalId,
-            approved: false,
-            reason: 'User stopped the task.',
-          } as ToolApprovalResponse,
-        ],
-      });
+      exec.session.modelMessages = repairInterruptedModelMessages(exec.session.modelMessages);
       exec.assistantMsg.isStreaming = false;
       exec.assistantMsg.stoppedManually = true;
       this.emitSession(exec.session);
@@ -213,7 +356,6 @@ export class AgentRunner {
       return;
     }
 
-    const pending = exec.pendingApproval;
     exec.pendingApproval = null;
 
     const stepRecord = exec.assistantMsg.steps?.find((s) => s.approvalId === approvalId);
@@ -231,6 +373,10 @@ export class AgentRunner {
       }
     }
 
+    if (decision === 'takeover') {
+      await this.bridge.invalidateSnapshot();
+    }
+
     const approvalResponse: ToolApprovalResponse = {
       type: 'tool-approval-response',
       approvalId,
@@ -239,7 +385,7 @@ export class AgentRunner {
         decision === 'approve'
           ? note || 'User approved this action.'
           : decision === 'takeover'
-            ? `User manually completed this step in the browser${note ? ` (${note})` : ''}. Do NOT repeat this action; call get_page_state first to observe the updated page and continue.`
+            ? `User manually completed this step in the browser${note ? ` (${note})` : ''}. Previous elementId numbers are invalidated. Do NOT repeat this action; call get_page_state first to observe the updated page and continue.`
             : note || 'User denied this sensitive action. Do not retry it; explain or ask what to do next.',
     };
 
@@ -248,9 +394,6 @@ export class AgentRunner {
       content: [approvalResponse],
     });
     this.emitSession(exec.session);
-    if (decision !== 'approve') {
-      await this.bridge.clearOverlay();
-    }
 
     await this.continueLoop();
   }
@@ -260,11 +403,14 @@ export class AgentRunner {
     if (!exec) return;
 
     const { session, assistantMsg, settings } = exec;
+    const loopId = ++exec.loopId;
+    const isStaleLoop = () => this.activeExec !== exec || exec.loopId !== loopId;
 
     const abortController = new AbortController();
     const steering = experimental_createSteering();
     exec.abortController = abortController;
     exec.steering = steering;
+    exec.takeoverRequested = false;
 
     this.emitRunState({
       sessionId: session.id,
@@ -272,11 +418,20 @@ export class AgentRunner {
       currentActionLabel: '正在思考…',
       stepCount: exec.stepsUsed,
       pendingApproval: null,
+      controlledTabId: this.bridge.getControlledTabId(),
+      takeoverReason: null,
+    });
+
+    await this.bridge.syncControlOverlay({
+      mode: 'running',
+      locked: true,
+      status: '正在分析请求…',
+      showOverlay: settings.showPageOverlay,
     });
 
     try {
       const model = createLanguageModel(settings);
-      const activeTab = await this.bridge.getActiveTabSummary();
+      const activeTab = await this.bridge.getControlledTabSummary();
       const system = buildSystemPrompt({
         activeTab,
         approvalMode: settings.approvalMode,
@@ -293,6 +448,7 @@ export class AgentRunner {
           this.emitSession(session);
         },
         onOverlayStatus: async (status) => {
+          if (isStaleLoop() || exec.takeoverRequested || abortController.signal.aborted) return;
           this.emitRunState({ currentActionLabel: status });
           await this.bridge.setOverlayStatus(status, true, settings.showPageOverlay);
         },
@@ -301,7 +457,7 @@ export class AgentRunner {
       const result = streamText({
         model,
         system,
-        messages: compactAgentMessages(session.modelMessages),
+        messages: compactAgentMessages(repairInterruptedModelMessages(session.modelMessages)),
         tools,
         stopWhen: () => false,
         abortSignal: abortController.signal,
@@ -342,13 +498,18 @@ export class AgentRunner {
       };
 
       for await (const part of result.fullStream) {
+        if (isStaleLoop() || abortController.signal.aborted) break;
+
         switch (part.type) {
           case 'start-step': {
             exec.stepsUsed += 1;
+            const stepLabel =
+              exec.stepsUsed === 1 ? '正在分析请求…' : `正在执行第 ${exec.stepsUsed} 步…`;
             this.emitRunState({
               stepCount: exec.stepsUsed,
-              currentActionLabel: exec.stepsUsed === 1 ? '正在分析请求…' : `正在执行第 ${exec.stepsUsed} 步…`,
+              currentActionLabel: stepLabel,
             });
+            await this.bridge.setOverlayStatus(stepLabel, true, settings.showPageOverlay);
             break;
           }
 
@@ -484,10 +645,37 @@ export class AgentRunner {
         }
       }
 
-      // Persist new response messages from this stream turn
+      if (isStaleLoop()) return;
+
+      // Persist completed response messages from this stream turn
       const response = await Promise.resolve(result.response).catch(() => null);
+      if (isStaleLoop()) return;
+
       if (response?.messages && response.messages.length > 0) {
-        session.modelMessages = [...session.modelMessages, ...response.messages];
+        session.modelMessages = repairInterruptedModelMessages([
+          ...session.modelMessages,
+          ...response.messages,
+        ]);
+      }
+
+      if (exec.takeoverRequested || abortController.signal.reason === 'HUMAN_TAKEOVER') {
+        this.finalizePausedStepsForTakeover(exec);
+        exec.abortController = null;
+        exec.steering = null;
+        this.emitSession(session);
+        await this.bridge.syncControlOverlay({
+          mode: 'human_takeover',
+          locked: false,
+          status: '手动接管中',
+          showOverlay: settings.showPageOverlay,
+        });
+        this.emitRunState({
+          phase: 'human_takeover',
+          currentActionLabel: '你正在手动接管页面',
+          takeoverReason: exec.takeoverReason || '你已手动接管页面，完成后点击「交还并继续」',
+          pendingApproval: null,
+        });
+        return;
       }
 
       if (abortController.signal.aborted) {
@@ -502,6 +690,12 @@ export class AgentRunner {
         exec.pendingApproval = pendingApprovalFromStream;
         exec.abortController = null;
         exec.steering = null;
+        await this.bridge.syncControlOverlay({
+          mode: 'awaiting_approval',
+          locked: true,
+          status: '等待你在侧边栏确认敏感操作…',
+          showOverlay: settings.showPageOverlay,
+        });
         const targetElId = pendingApprovalFromStream?.input?.elementId;
         if (typeof targetElId === 'number' && pendingApprovalFromStream) {
           await this.bridge.highlightElement(
@@ -511,11 +705,11 @@ export class AgentRunner {
             settings.showPageOverlay,
           );
         }
-        await this.bridge.setOverlayStatus('等待你在侧边栏确认敏感操作…', true, settings.showPageOverlay);
         this.emitRunState({
           phase: 'awaiting_approval',
           currentActionLabel: '等待确认敏感操作',
           pendingApproval: pendingApprovalFromStream,
+          takeoverReason: null,
         });
         this.emitSession(session);
         return;
@@ -525,6 +719,29 @@ export class AgentRunner {
       this.emitSession(session);
       await this.finishIdle();
     } catch (err) {
+      if (isStaleLoop()) return;
+
+      if (exec.takeoverRequested || abortController.signal.reason === 'HUMAN_TAKEOVER') {
+        this.finalizePausedStepsForTakeover(exec);
+        exec.abortController = null;
+        exec.steering = null;
+        session.modelMessages = repairInterruptedModelMessages(session.modelMessages);
+        this.emitSession(session);
+        await this.bridge.syncControlOverlay({
+          mode: 'human_takeover',
+          locked: false,
+          status: '手动接管中',
+          showOverlay: settings.showPageOverlay,
+        });
+        this.emitRunState({
+          phase: 'human_takeover',
+          currentActionLabel: '你正在手动接管页面',
+          takeoverReason: exec.takeoverReason || '你已手动接管页面，完成后点击「交还并继续」',
+          pendingApproval: null,
+        });
+        return;
+      }
+
       if (abortController.signal.aborted) {
         assistantMsg.isStreaming = false;
         assistantMsg.stoppedManually = true;
@@ -538,15 +755,28 @@ export class AgentRunner {
     }
   }
 
+  private finalizePausedStepsForTakeover(exec: ActiveExecutionContext): void {
+    for (const step of exec.assistantMsg.steps ?? []) {
+      if (step.status === 'running') {
+        step.status = 'completed';
+        step.outputSummary = '已由用户手动接管暂停';
+        step.finishedAt = Date.now();
+      }
+    }
+  }
+
   private async finishIdle(): Promise<void> {
     this.activeExec = null;
     await this.bridge.clearOverlay();
+    this.bridge.clearControlledTab();
     this.emitRunState({
       sessionId: null,
       phase: 'idle',
       currentActionLabel: null,
       stepCount: 0,
       pendingApproval: null,
+      controlledTabId: null,
+      takeoverReason: null,
     });
   }
 }

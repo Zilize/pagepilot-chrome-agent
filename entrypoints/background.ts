@@ -5,6 +5,7 @@ import type {
   ExtensionSettings,
   ServerPortMessage,
 } from '../src/types/messages';
+import type { ContentPortIncomingMessage, ContentPortOutgoingMessage } from '../src/types/page';
 import {
   createEmptySession,
   loadSessions,
@@ -18,13 +19,13 @@ import { testModelConnection } from '../src/agent/llm';
 import { AgentRunner } from '../src/agent/runner';
 
 export default defineBackground(() => {
-  // Click extension toolbar icon to open Chrome Side Panel directly
   chrome.sidePanel
     ?.setPanelBehavior?.({ openPanelOnActionClick: true })
     .catch(() => {});
 
   const bridge = new BrowserBridge();
   const ports = new Set<chrome.runtime.Port>();
+  const contentPorts = new Map<number, Set<chrome.runtime.Port>>();
 
   let settingsCache: ExtensionSettings | null = null;
   let sessionsCache: ChatSession[] = [];
@@ -48,6 +49,23 @@ export default defineBackground(() => {
       persistTimer = null;
       saveSessions(sessionsCache, activeSessionId).catch(() => {});
     }, 250);
+  }
+
+  function pushOverlayToContentPort(tabId: number, port: chrome.runtime.Port): void {
+    const controlledId = bridge.getControlledTabId();
+    const overlayState = bridge.getCurrentOverlayState();
+    try {
+      if (controlledId === tabId && overlayState && overlayState.mode !== 'idle') {
+        port.postMessage({
+          type: 'CONTROL_OVERLAY_SYNC',
+          ...overlayState,
+        } satisfies ContentPortIncomingMessage);
+      } else {
+        port.postMessage({ type: 'CLEAR_OVERLAY' } satisfies ContentPortIncomingMessage);
+      }
+    } catch {
+      // Ignore disconnected port
+    }
   }
 
   const runner = new AgentRunner(bridge, {
@@ -90,17 +108,74 @@ export default defineBackground(() => {
     return activeTab;
   }
 
-  // Keep Side Panel informed when the user switches or navigates tabs
+  async function handleContentControlAction(
+    msg: ContentPortOutgoingMessage,
+    tabId?: number,
+  ): Promise<void> {
+    await ensureInitialized();
+    const controlledId = bridge.getControlledTabId();
+    if (tabId !== undefined && controlledId !== null && tabId !== controlledId) {
+      return;
+    }
+    switch (msg.type) {
+      case 'CONTENT_REQUEST_TAKEOVER':
+        await runner.pauseForTakeover(undefined, msg.reason);
+        break;
+      case 'CONTENT_RESUME_TAKEOVER':
+        await runner.resumeFromTakeover();
+        break;
+      case 'CONTENT_STOP_RUN':
+        await runner.stopActiveRun();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Fallback listener in case a content script action arrives via one-shot runtime.sendMessage
+  chrome.runtime.onMessage.addListener((msg: ContentPortOutgoingMessage, sender, sendResponse) => {
+    if (
+      msg &&
+      typeof msg === 'object' &&
+      (msg.type === 'CONTENT_REQUEST_TAKEOVER' ||
+        msg.type === 'CONTENT_RESUME_TAKEOVER' ||
+        msg.type === 'CONTENT_STOP_RUN')
+    ) {
+      handleContentControlAction(msg, sender.tab?.id)
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    return false;
+  });
+
+  // Keep Side Panel informed when the user switches or navigates tabs,
+  // and re-sync Strategy A overlay on controlled tab navigation completes.
   chrome.tabs.onActivated.addListener(() => {
     broadcastActiveTab().catch(() => {});
   });
-  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (tab.active && (changeInfo.url || changeInfo.title || changeInfo.status === 'complete')) {
       broadcastActiveTab().catch(() => {});
     }
+    if (changeInfo.status === 'complete' && tabId === bridge.getControlledTabId()) {
+      const overlayState = bridge.getCurrentOverlayState();
+      if (overlayState && overlayState.mode !== 'idle') {
+        bridge.syncControlOverlay(overlayState, tabId).catch(() => {});
+      }
+    }
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
+    contentPorts.delete(tabId);
+    const wasControlled = bridge.getControlledTabId() === tabId;
     bridge.handleTabRemoved(tabId);
+    if (wasControlled && runner.getRunState().phase !== 'idle') {
+      runner.stopActiveRun().catch(() => {});
+      broadcast({
+        type: 'ERROR_TOAST',
+        message: '受控任务标签页已关闭，任务已自动停止。',
+      });
+    }
     broadcastActiveTab().catch(() => {});
   });
   chrome.windows.onFocusChanged.addListener((windowId) => {
@@ -110,6 +185,38 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onConnect.addListener((port) => {
+    // 1. Content Script control & fail-safe heartbeat port
+    if (port.name === 'pagepilot-content') {
+      const tabId = port.sender?.tab?.id;
+      if (typeof tabId === 'number') {
+        let tabPortSet = contentPorts.get(tabId);
+        if (!tabPortSet) {
+          tabPortSet = new Set();
+          contentPorts.set(tabId, tabPortSet);
+        }
+        tabPortSet.add(port);
+
+        port.onDisconnect.addListener(() => {
+          const set = contentPorts.get(tabId);
+          set?.delete(port);
+          if (set && set.size === 0) {
+            contentPorts.delete(tabId);
+          }
+        });
+
+        port.onMessage.addListener((msg: ContentPortOutgoingMessage) => {
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'CONTENT_READY') {
+            pushOverlayToContentPort(tabId, port);
+            return;
+          }
+          handleContentControlAction(msg, tabId).catch(() => {});
+        });
+      }
+      return;
+    }
+
+    // 2. Side Panel UI streaming port
     if (port.name !== 'pagepilot-sidepanel') return;
     ports.add(port);
 
@@ -159,6 +266,22 @@ export default defineBackground(() => {
               message: '当前没有运行中的任务可追加纠偏指令。',
             } satisfies ServerPortMessage);
           }
+          break;
+        }
+
+        case 'PAUSE_FOR_TAKEOVER': {
+          await runner.pauseForTakeover(msg.sessionId, msg.reason);
+          break;
+        }
+
+        case 'RESUME_FROM_TAKEOVER': {
+          await runner.resumeFromTakeover(msg.sessionId, msg.note);
+          break;
+        }
+
+        case 'FOCUS_CONTROLLED_TAB': {
+          await bridge.focusControlledTab();
+          await broadcastActiveTab();
           break;
         }
 

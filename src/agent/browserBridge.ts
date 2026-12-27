@@ -1,5 +1,12 @@
 import type { ActiveTabSummary } from '../types/messages';
-import type { ContentScriptRequest, PageActionResult, PageFindResult, PageSnapshot, TabInfo } from '../types/page';
+import type {
+  ContentScriptRequest,
+  OverlayControlSyncPayload,
+  PageActionResult,
+  PageFindResult,
+  PageSnapshot,
+  TabInfo,
+} from '../types/page';
 import { checkUrlInjectable } from '../shared/safety';
 
 function sleep(ms: number): Promise<void> {
@@ -10,10 +17,97 @@ export class BrowserBridge {
   private latestSnapshots = new Map<number, PageSnapshot>();
   private lastTouchedTabId: number | null = null;
   private touchedTabIds = new Set<number>();
+  private controlledTabId: number | null = null;
+  private currentOverlayState: OverlayControlSyncPayload | null = null;
+  private onControlledTabChange: ((tabId: number | null) => void) | null = null;
+
+  public setControlledTabListener(listener: (tabId: number | null) => void): void {
+    this.onControlledTabChange = listener;
+  }
+
+  public getControlledTabId(): number | null {
+    return this.controlledTabId;
+  }
+
+  public getCurrentOverlayState(): OverlayControlSyncPayload | null {
+    return this.currentOverlayState ? { ...this.currentOverlayState } : null;
+  }
+
+  public async lockControlledTab(explicitTabId?: number): Promise<number | null> {
+    const tab =
+      explicitTabId !== undefined
+        ? await chrome.tabs.get(explicitTabId).catch(() => null)
+        : await this.getActiveTab();
+    const nextId = tab?.id ?? null;
+    this.controlledTabId = nextId;
+    if (nextId !== null) {
+      this.lastTouchedTabId = nextId;
+      this.touchedTabIds.add(nextId);
+    }
+    this.onControlledTabChange?.(this.controlledTabId);
+    return this.controlledTabId;
+  }
+
+  public async transferControlledTab(newTabId: number): Promise<void> {
+    const prevId = this.controlledTabId;
+    if (prevId !== null && prevId !== newTabId) {
+      await chrome.tabs
+        .sendMessage(prevId, { type: 'CLEAR_OVERLAY' } as ContentScriptRequest)
+        .catch(() => {});
+    }
+    this.controlledTabId = newTabId;
+    this.lastTouchedTabId = newTabId;
+    this.touchedTabIds.add(newTabId);
+    this.onControlledTabChange?.(newTabId);
+
+    if (this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      await this.syncControlOverlay(this.currentOverlayState, newTabId);
+    }
+  }
+
+  public clearControlledTab(): void {
+    this.controlledTabId = null;
+    this.currentOverlayState = null;
+    this.onControlledTabChange?.(null);
+  }
+
+  public async focusControlledTab(): Promise<boolean> {
+    if (this.controlledTabId === null) return false;
+    try {
+      const updated = await chrome.tabs.update(this.controlledTabId, { active: true });
+      if (updated?.windowId !== undefined) {
+        await chrome.windows.update(updated.windowId, { focused: true }).catch(() => {});
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public async getControlledTabSummary(): Promise<ActiveTabSummary> {
+    if (this.controlledTabId !== null) {
+      const tab = await chrome.tabs.get(this.controlledTabId).catch(() => null);
+      if (tab && tab.id !== undefined) {
+        const url = tab.url || '';
+        const check = checkUrlInjectable(url);
+        return {
+          id: tab.id,
+          title: tab.title || url || '新标签页',
+          url,
+          injectable: check.injectable,
+          restrictedReason: check.reason,
+        };
+      }
+    }
+    return this.getActiveTabSummary();
+  }
 
   public getCachedSnapshot(tabId?: number): PageSnapshot | null {
     if (tabId !== undefined) {
       return this.latestSnapshots.get(tabId) ?? null;
+    }
+    if (this.controlledTabId !== null) {
+      return this.latestSnapshots.get(this.controlledTabId) ?? null;
     }
     if (this.lastTouchedTabId !== null) {
       return this.latestSnapshots.get(this.lastTouchedTabId) ?? null;
@@ -21,11 +115,24 @@ export class BrowserBridge {
     return null;
   }
 
+  public async invalidateSnapshot(tabId?: number): Promise<void> {
+    const targetId = tabId ?? this.controlledTabId ?? this.lastTouchedTabId;
+    if (targetId === null) return;
+    this.latestSnapshots.delete(targetId);
+    await chrome.tabs
+      .sendMessage(targetId, { type: 'INVALIDATE_SNAPSHOT' } as ContentScriptRequest)
+      .catch(() => {});
+  }
+
   public handleTabRemoved(tabId: number): void {
     this.latestSnapshots.delete(tabId);
     this.touchedTabIds.delete(tabId);
     if (this.lastTouchedTabId === tabId) {
       this.lastTouchedTabId = null;
+    }
+    if (this.controlledTabId === tabId) {
+      this.controlledTabId = null;
+      this.onControlledTabChange?.(null);
     }
   }
 
@@ -44,6 +151,26 @@ export class BrowserBridge {
     );
     const injectableTab = allNormal.find((t) => checkUrlInjectable(t.url).injectable);
     return injectableTab ?? allNormal[0] ?? tabs[0] ?? null;
+  }
+
+  public async resolveTargetTab(explicitTabId?: number): Promise<chrome.tabs.Tab | null> {
+    if (explicitTabId !== undefined) {
+      return chrome.tabs.get(explicitTabId).catch(() => null);
+    }
+    if (this.controlledTabId !== null) {
+      const bound = await chrome.tabs.get(this.controlledTabId).catch(() => null);
+      if (bound && bound.id !== undefined) {
+        return bound;
+      }
+      this.controlledTabId = null;
+      this.onControlledTabChange?.(null);
+    }
+    const fallback = await this.getActiveTab();
+    if (fallback?.id !== undefined && this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      this.controlledTabId = fallback.id;
+      this.onControlledTabChange?.(fallback.id);
+    }
+    return fallback;
   }
 
   public async getActiveTabSummary(): Promise<ActiveTabSummary> {
@@ -141,10 +268,7 @@ export class BrowserBridge {
     request: ContentScriptRequest,
     explicitTabId?: number,
   ): Promise<{ tab: chrome.tabs.Tab; response: T }> {
-    const tab =
-      explicitTabId !== undefined
-        ? await chrome.tabs.get(explicitTabId)
-        : await this.getActiveTab();
+    const tab = await this.resolveTargetTab(explicitTabId);
 
     if (!tab || tab.id === undefined) {
       throw new Error('未找到可操作的浏览器标签页。');
@@ -220,7 +344,7 @@ export class BrowserBridge {
     enabled = true,
   ): Promise<void> {
     if (!enabled) return;
-    const tab = await this.getActiveTab().catch(() => null);
+    const tab = await this.resolveTargetTab().catch(() => null);
     if (!tab || tab.id === undefined) return;
     const check = checkUrlInjectable(tab.url);
     if (!check.injectable) return;
@@ -237,8 +361,7 @@ export class BrowserBridge {
   }
 
   public async navigateTo(url: string, tabId?: number): Promise<PageActionResult> {
-    const tab =
-      tabId !== undefined ? await chrome.tabs.get(tabId) : await this.getActiveTab();
+    const tab = await this.resolveTargetTab(tabId);
     if (!tab || tab.id === undefined) {
       return { ok: false, message: '未找到活动标签页。' };
     }
@@ -252,6 +375,9 @@ export class BrowserBridge {
     const updated = await chrome.tabs.get(tab.id);
     this.latestSnapshots.delete(tab.id);
     this.lastTouchedTabId = tab.id;
+    if (this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      await this.syncControlOverlay(this.currentOverlayState, tab.id);
+    }
     return {
       ok: true,
       message: `已导航至 ${updated.url || normalized}`,
@@ -262,13 +388,15 @@ export class BrowserBridge {
   }
 
   public async goBack(tabId?: number): Promise<PageActionResult> {
-    const tab =
-      tabId !== undefined ? await chrome.tabs.get(tabId) : await this.getActiveTab();
+    const tab = await this.resolveTargetTab(tabId);
     if (!tab || tab.id === undefined) return { ok: false, message: '未找到活动标签页。' };
     await chrome.tabs.goBack(tab.id);
     await this.waitForTabComplete(tab.id);
     const updated = await chrome.tabs.get(tab.id);
     this.latestSnapshots.delete(tab.id);
+    if (this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      await this.syncControlOverlay(this.currentOverlayState, tab.id);
+    }
     return {
       ok: true,
       message: `已返回上一页（${updated.title || updated.url || ''}）。`,
@@ -279,13 +407,15 @@ export class BrowserBridge {
   }
 
   public async goForward(tabId?: number): Promise<PageActionResult> {
-    const tab =
-      tabId !== undefined ? await chrome.tabs.get(tabId) : await this.getActiveTab();
+    const tab = await this.resolveTargetTab(tabId);
     if (!tab || tab.id === undefined) return { ok: false, message: '未找到活动标签页。' };
     await chrome.tabs.goForward(tab.id);
     await this.waitForTabComplete(tab.id);
     const updated = await chrome.tabs.get(tab.id);
     this.latestSnapshots.delete(tab.id);
+    if (this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      await this.syncControlOverlay(this.currentOverlayState, tab.id);
+    }
     return {
       ok: true,
       message: `已前进至下一页（${updated.title || updated.url || ''}）。`,
@@ -304,7 +434,9 @@ export class BrowserBridge {
     if (created.id !== undefined) {
       await this.waitForTabComplete(created.id);
       const updated = await chrome.tabs.get(created.id);
-      if (active) this.lastTouchedTabId = created.id;
+      if (active) {
+        await this.transferControlledTab(created.id);
+      }
       return {
         id: created.id,
         windowId: updated.windowId,
@@ -327,7 +459,7 @@ export class BrowserBridge {
     if (updated.windowId !== undefined) {
       await chrome.windows.update(updated.windowId, { focused: true }).catch(() => {});
     }
-    this.lastTouchedTabId = updated.id;
+    await this.transferControlledTab(updated.id);
     return {
       id: updated.id,
       windowId: updated.windowId,
@@ -356,20 +488,78 @@ export class BrowserBridge {
   }
 
   public async captureVisibleScreenshot(): Promise<string> {
-    const tab = await this.getActiveTab();
-    if (!tab || tab.windowId === undefined) {
+    const tab = await this.resolveTargetTab();
+    if (!tab || tab.id === undefined || tab.windowId === undefined) {
       throw new Error('未找到可截图的活动窗口。');
     }
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-      format: 'jpeg',
-      quality: 75,
-    });
-    return dataUrl;
+
+    // Ensure the controlled tab is visible before captureVisibleTab
+    if (!tab.active) {
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+      await sleep(80);
+    }
+
+    const injectable = checkUrlInjectable(tab.url).injectable;
+    if (injectable) {
+      await chrome.tabs
+        .sendMessage(tab.id, {
+          type: 'SET_OVERLAY_SCREENSHOT_HIDDEN',
+          hidden: true,
+        } as ContentScriptRequest)
+        .catch(() => {});
+      await sleep(60);
+    }
+
+    try {
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format: 'jpeg',
+        quality: 75,
+      });
+      return dataUrl;
+    } finally {
+      if (injectable) {
+        await chrome.tabs
+          .sendMessage(tab.id, {
+            type: 'SET_OVERLAY_SCREENSHOT_HIDDEN',
+            hidden: false,
+          } as ContentScriptRequest)
+          .catch(() => {});
+      }
+    }
+  }
+
+  public async syncControlOverlay(
+    payload: OverlayControlSyncPayload,
+    explicitTabId?: number,
+  ): Promise<void> {
+    this.currentOverlayState = payload.mode === 'idle' ? null : { ...payload };
+
+    const tab = await this.resolveTargetTab(explicitTabId).catch(() => null);
+    if (!tab || tab.id === undefined) return;
+    const check = checkUrlInjectable(tab.url);
+    if (!check.injectable) return;
+
+    this.touchedTabIds.add(tab.id);
+    try {
+      await this.ensureContentScriptReady(tab.id);
+      await chrome.tabs.sendMessage(tab.id, {
+        type: 'SYNC_CONTROL_OVERLAY',
+        ...payload,
+      } as ContentScriptRequest);
+    } catch {
+      // Tab may be mid-navigation; content port handshake will re-sync upon load
+    }
   }
 
   public async setOverlayStatus(status: string | null, active: boolean, enabled: boolean): Promise<void> {
-    if (!enabled) return;
-    const tab = await this.getActiveTab().catch(() => null);
+    if (this.currentOverlayState && this.currentOverlayState.mode !== 'idle') {
+      this.currentOverlayState = {
+        ...this.currentOverlayState,
+        status,
+        showOverlay: enabled,
+      };
+    }
+    const tab = await this.resolveTargetTab().catch(() => null);
     if (!tab || tab.id === undefined) return;
     const check = checkUrlInjectable(tab.url);
     if (!check.injectable) return;
@@ -384,8 +574,10 @@ export class BrowserBridge {
   }
 
   public async clearOverlay(): Promise<void> {
+    this.currentOverlayState = null;
     const tabs = await chrome.tabs.query({ active: true }).catch(() => []);
     const targetIds = new Set<number>(this.touchedTabIds);
+    if (this.controlledTabId !== null) targetIds.add(this.controlledTabId);
     for (const t of tabs) {
       if (typeof t.id === 'number') targetIds.add(t.id);
     }

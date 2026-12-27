@@ -102,6 +102,7 @@ export type RunPhase =
   | 'idle'
   | 'running'
   | 'awaiting_approval'
+  | 'human_takeover'
   | 'stopping';
 
 export interface ActiveRunState {
@@ -110,6 +111,10 @@ export interface ActiveRunState {
   currentActionLabel: string | null;
   stepCount: number;
   pendingApproval: PendingApproval | null;
+  /** Tab ID currently bound to the running task (null when idle) */
+  controlledTabId: number | null;
+  /** Short explanation displayed during human_takeover */
+  takeoverReason: string | null;
 }
 
 export interface ActiveTabSummary {
@@ -127,6 +132,9 @@ export type ClientPortMessage =
   | { type: 'SEND_PROMPT'; sessionId: string; prompt: string }
   | { type: 'STEER_RUN'; sessionId: string; message: string }
   | { type: 'STOP_RUN'; sessionId: string }
+  | { type: 'PAUSE_FOR_TAKEOVER'; sessionId: string; reason?: string }
+  | { type: 'RESUME_FROM_TAKEOVER'; sessionId: string; note?: string }
+  | { type: 'FOCUS_CONTROLLED_TAB' }
   | {
       type: 'RESOLVE_APPROVAL';
       sessionId: string;

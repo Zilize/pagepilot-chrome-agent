@@ -5,9 +5,14 @@ import type { PendingApproval } from '../../types/messages';
 interface ApprovalCardProps {
   approval: PendingApproval;
   onDecision: (decision: 'approve' | 'deny' | 'takeover') => void;
+  onTakeoverPage?: () => void;
 }
 
-export const ApprovalCard: React.FC<ApprovalCardProps> = ({ approval, onDecision }) => {
+export const ApprovalCard: React.FC<ApprovalCardProps> = ({
+  approval,
+  onDecision,
+  onTakeoverPage,
+}) => {
   return (
     <div className="rounded-xl border border-[#18181B]/25 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] space-y-3">
       <div className="flex items-start gap-2.5">
@@ -38,12 +43,12 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ approval, onDecision
         </button>
         <button
           type="button"
-          onClick={() => onDecision('takeover')}
+          onClick={() => (onTakeoverPage ? onTakeoverPage() : onDecision('takeover'))}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D4CE] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27272A] hover:bg-[#F5F5F2] transition-colors cursor-pointer"
-          title="由你在网页上亲自完成此步后，点击让 Agent 读取最新页面并继续"
+          title="临时解锁页面由你亲自完成此步，完成后再交还控制权让 Agent 重新读取页面并继续"
         >
           <Hand className="h-3.5 w-3.5 text-[#52525B]" />
-          我已手动完成，继续
+          手动接管页面
         </button>
         <button
           type="button"

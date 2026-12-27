@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   Globe,
+  Hand,
   History,
   Loader2,
   Play,
@@ -93,6 +94,8 @@ export default function App() {
     currentActionLabel: null,
     stepCount: 0,
     pendingApproval: null,
+    controlledTabId: null,
+    takeoverReason: null,
   });
   const [activeTab, setActiveTab] = useState<ActiveTabSummary>({
     id: null,
@@ -264,11 +267,12 @@ export default function App() {
     if (
       isNearBottomRef.current ||
       Boolean(runState.pendingApproval) ||
+      runState.phase === 'human_takeover' ||
       Boolean(lastMsg?.outcome)
     ) {
       bottomRef.current?.scrollIntoView({ behavior: 'auto' });
     }
-  }, [activeSession?.messages, runState.pendingApproval]);
+  }, [activeSession?.messages, runState.pendingApproval, runState.phase]);
 
   // Reset scroll lock when switching sessions
   useEffect(() => {
@@ -305,6 +309,16 @@ export default function App() {
         type: 'STEER_RUN',
         sessionId: activeSession.id,
         message: text,
+      });
+      setInput('');
+      return;
+    }
+
+    if (isCurrentSessionRunning && runState.phase === 'human_takeover') {
+      sendPortMessage({
+        type: 'RESUME_FROM_TAKEOVER',
+        sessionId: activeSession.id,
+        note: text,
       });
       setInput('');
       return;
@@ -436,6 +450,27 @@ export default function App() {
             {activeTab.restrictedReason}（仍可进行普通对话）
           </div>
         )}
+
+        {runState.phase !== 'idle' &&
+          runState.controlledTabId !== null &&
+          activeTab.id !== null &&
+          activeTab.id !== runState.controlledTabId && (
+            <button
+              type="button"
+              onClick={() => sendPortMessage({ type: 'FOCUS_CONTROLLED_TAB' })}
+              className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#DCDCD7] bg-white px-2.5 py-1.5 text-[11px] text-[#18181B] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#18181B] shrink-0" />
+                <span className="truncate">
+                  {runState.phase === 'human_takeover'
+                    ? '接管中的任务在另一标签页'
+                    : 'Agent 正在另一标签页后台执行'}
+                </span>
+              </span>
+              <span className="shrink-0 font-medium text-[#52525B]">切回任务页 →</span>
+            </button>
+          )}
 
         {otherRunningSession && (
           <button
@@ -605,7 +640,66 @@ export default function App() {
                           decision,
                         })
                       }
+                      onTakeoverPage={() =>
+                        sendPortMessage({
+                          type: 'PAUSE_FOR_TAKEOVER',
+                          sessionId: activeSession.id,
+                          reason: '页面已解锁，请亲自完成敏感操作后点击「交还并继续」',
+                        })
+                      }
                     />
+                  )}
+
+                {/* 3b. Active Human Takeover Handoff Card */}
+                {isLastAssistant &&
+                  runState.sessionId === activeSession.id &&
+                  runState.phase === 'human_takeover' && (
+                    <div className="rounded-xl border border-[#18181B]/20 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <div className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#18181B] text-white">
+                          <Hand className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#18181B] tracking-[-0.01em]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                            你正在手动接管页面
+                          </div>
+                          <p className="text-[12px] text-[#52525B] mt-0.5 leading-relaxed">
+                            {runState.takeoverReason ||
+                              '页面交互已解锁。完成手动操作后，点击下方按钮交还控制权，PagePilot 将重新读取最新页面并继续。'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendPortMessage({
+                              type: 'RESUME_FROM_TAKEOVER',
+                              sessionId: activeSession.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#18181B] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#2E2E32] active:bg-black transition-colors cursor-pointer"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          交还并继续
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendPortMessage({
+                              type: 'STOP_RUN',
+                              sessionId: activeSession.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#71717A] hover:bg-[#F2F2EF] hover:text-[#18181B] transition-colors cursor-pointer"
+                        >
+                          <Square className="h-3 w-3" />
+                          停止任务
+                        </button>
+                      </div>
+                    </div>
                   )}
 
                 {/* 4. Final Verified Outcome Verdict ("最终是否成功") */}
@@ -728,6 +822,8 @@ export default function App() {
             <div className="flex items-center gap-2 min-w-0">
               {runState.phase === 'awaiting_approval' ? (
                 <Shield className="h-3.5 w-3.5 text-[#18181B] shrink-0" />
+              ) : runState.phase === 'human_takeover' ? (
+                <Hand className="h-3.5 w-3.5 text-[#10B981] shrink-0" />
               ) : (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B] shrink-0" />
               )}
@@ -736,17 +832,52 @@ export default function App() {
                 {runState.currentActionLabel || '执行中…'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                activeSession &&
-                sendPortMessage({ type: 'STOP_RUN', sessionId: activeSession.id })
-              }
-              className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-[#F8F8F7] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#18181B] hover:text-white hover:border-[#18181B] shrink-0 transition-colors cursor-pointer"
-            >
-              <Square className="h-2.5 w-2.5 fill-current" />
-              停止
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {runState.phase === 'running' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeSession &&
+                    sendPortMessage({
+                      type: 'PAUSE_FOR_TAKEOVER',
+                      sessionId: activeSession.id,
+                      reason: '你已从侧边栏手动接管页面，完成后点击「交还并继续」',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#ECECE8] transition-colors cursor-pointer"
+                >
+                  <Hand className="h-2.5 w-2.5" />
+                  接管
+                </button>
+              )}
+              {runState.phase === 'human_takeover' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeSession &&
+                    sendPortMessage({
+                      type: 'RESUME_FROM_TAKEOVER',
+                      sessionId: activeSession.id,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-md bg-[#18181B] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#2E2E32] transition-colors cursor-pointer"
+                >
+                  <Play className="h-2.5 w-2.5 fill-current" />
+                  交还继续
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  activeSession &&
+                  sendPortMessage({ type: 'STOP_RUN', sessionId: activeSession.id })
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-[#F8F8F7] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#18181B] hover:text-white hover:border-[#18181B] transition-colors cursor-pointer"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                停止
+              </button>
+            </div>
           </div>
         )}
 
@@ -760,7 +891,9 @@ export default function App() {
             placeholder={
               isCurrentSessionRunning && runState.phase === 'running'
                 ? '运行中，输入内容可随时追加纠偏…'
-                : '给 PagePilot 发送消息或任务…'
+                : isCurrentSessionRunning && runState.phase === 'human_takeover'
+                  ? '接管完成？输入补充说明并回车，交还控制权给 PagePilot…'
+                  : '给 PagePilot 发送消息或任务…'
             }
             className="flex-1 resize-none bg-transparent text-[13px] text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none max-h-28 leading-relaxed"
             style={{ minHeight: '22px' }}
@@ -772,7 +905,9 @@ export default function App() {
             title={
               isCurrentSessionRunning && runState.phase === 'running'
                 ? '发送纠偏指令'
-                : '发送（Enter）'
+                : isCurrentSessionRunning && runState.phase === 'human_takeover'
+                  ? '附带说明并交还控制权'
+                  : '发送（Enter）'
             }
             className="h-7 w-7 rounded-full bg-[#18181B] text-white flex items-center justify-center hover:bg-[#2E2E32] disabled:bg-[#E7E7E3] disabled:text-[#A1A1AA] transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed"
           >

@@ -82,6 +82,31 @@ export interface TabInfo {
   status?: string;
 }
 
+export type OverlayControlMode =
+  | 'idle'
+  | 'running'
+  | 'awaiting_approval'
+  | 'human_takeover';
+
+export interface OverlayControlSyncPayload {
+  mode: OverlayControlMode;
+  locked: boolean;
+  status: string | null;
+  showOverlay: boolean;
+}
+
+/** Messages sent from Content Script -> Background over pagepilot-content Port */
+export type ContentPortOutgoingMessage =
+  | { type: 'CONTENT_READY'; url: string; title: string }
+  | { type: 'CONTENT_REQUEST_TAKEOVER'; reason?: string }
+  | { type: 'CONTENT_RESUME_TAKEOVER' }
+  | { type: 'CONTENT_STOP_RUN' };
+
+/** Messages sent from Background -> Content Script over pagepilot-content Port */
+export type ContentPortIncomingMessage =
+  | ({ type: 'CONTROL_OVERLAY_SYNC' } & OverlayControlSyncPayload)
+  | { type: 'CLEAR_OVERLAY' };
+
 export type ContentScriptRequest =
   | { type: 'PING' }
   | { type: 'GET_PAGE_STATE'; maxElements?: number; maxTextChars?: number }
@@ -119,4 +144,7 @@ export type ContentScriptRequest =
   | { type: 'PRESS_KEY'; key: string; elementId?: number }
   | { type: 'WAIT_FOR_PAGE'; selector?: string; text?: string; timeoutMs?: number }
   | { type: 'SET_OVERLAY_STATUS'; status: string | null; active: boolean }
+  | ({ type: 'SYNC_CONTROL_OVERLAY' } & OverlayControlSyncPayload)
+  | { type: 'SET_OVERLAY_SCREENSHOT_HIDDEN'; hidden: boolean }
+  | { type: 'INVALIDATE_SNAPSHOT' }
   | { type: 'CLEAR_OVERLAY' };

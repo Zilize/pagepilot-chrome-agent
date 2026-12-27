@@ -74,6 +74,10 @@ export async function highlightElementById(
   await sleep(160);
   if (deps.showOverlay !== false) {
     overlay.highlightElement(el, label, persistent ? 0 : 1800, persistent);
+    await overlay.moveCursorToElement(el, {
+      action: 'move',
+      badgeText: persistent ? '等待确认' : '定位',
+    });
   }
   return { ok: true, message: `已高亮定位元素 ${describeElement(el, elementId)}。` };
 }
@@ -106,6 +110,17 @@ export async function clickElementById(
 
   if (deps.showOverlay !== false) {
     overlay.highlightElement(el, reason || `正在点击 ${describeElement(el, elementId)}`);
+    const pos = await overlay.moveCursorToElement(el, { action: 'click' });
+    if (pos) {
+      await overlay.playClickEffect(pos.x, pos.y);
+    }
+  }
+
+  if (overlay.getMode() === 'human_takeover') {
+    return {
+      ok: false,
+      message: '用户已手动接管页面，已取消本次点击操作。',
+    };
   }
 
   const rect = el.getBoundingClientRect();
@@ -170,6 +185,17 @@ export async function typeTextById(
 
   if (deps.showOverlay !== false) {
     overlay.highlightElement(el, options.reason || `正在输入 ${describeElement(el, elementId)}`);
+    const pos = await overlay.moveCursorToElement(el, { action: 'type' });
+    if (pos) {
+      await overlay.playClickEffect(pos.x, pos.y);
+    }
+  }
+
+  if (overlay.getMode() === 'human_takeover') {
+    return {
+      ok: false,
+      message: '用户已手动接管页面，已取消本次输入操作。',
+    };
   }
 
   el.focus({ preventScroll: true });
@@ -301,6 +327,17 @@ export async function selectOptionById(
   el.scrollIntoView({ behavior: 'auto', block: 'center' });
   if (deps.showOverlay !== false) {
     overlay.highlightElement(el, reason || `正在选择「${matched.textContent?.trim() || matched.value}」`);
+    const pos = await overlay.moveCursorToElement(el, { action: 'select' });
+    if (pos) {
+      await overlay.playClickEffect(pos.x, pos.y);
+    }
+  }
+
+  if (overlay.getMode() === 'human_takeover') {
+    return {
+      ok: false,
+      message: '用户已手动接管页面，已取消本次下拉选择操作。',
+    };
   }
 
   el.focus({ preventScroll: true });
@@ -420,6 +457,7 @@ export function findTextInPage(
       target.el.scrollIntoView({ behavior: 'auto', block: 'center' });
       if (deps.showOverlay !== false) {
         overlay.highlightElement(target.el, `找到匹配「${query.slice(0, 20)}」`);
+        void overlay.moveCursorToElement(target.el, { action: 'find' });
       }
       scrolled = true;
     }
@@ -446,6 +484,13 @@ export async function pressKeyAction(
   deps: ExecutorDeps = {},
 ): Promise<PageActionResult> {
   const registry = deps.registry ?? elementRegistry;
+  const overlay = deps.overlay ?? pageOverlay;
+  if (overlay.getMode() === 'human_takeover') {
+    return {
+      ok: false,
+      message: '用户已手动接管页面，已取消本次按键操作。',
+    };
+  }
   let target: HTMLElement | null = null;
   if (elementId !== undefined) {
     target = registry.get(elementId) ?? null;

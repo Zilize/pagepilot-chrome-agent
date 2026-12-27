@@ -195,6 +195,7 @@ function createMockOpenAIServer(appUrl) {
 
   let taskStep = 0;
   let tabStep = 0;
+  let takeoverStep = 0;
 
   const server = http.createServer((req, res) => {
     if (req.method === 'OPTIONS') {
@@ -253,6 +254,43 @@ function createMockOpenAIServer(appUrl) {
       // Scenario 1: Basic conversational chat
       if (userText.includes('你好，请简单介绍')) {
         sendSSEText(res, '你好！我是 **PagePilot**，可以陪你日常对话，也能理解当前网页并替你完成查找、滚动、点击、填表和标签页管理等连续操作。');
+        return;
+      }
+
+      // Scenario 4: Strategy A Input Shield + Virtual Cursor + Human Takeover + Re-observe
+      if (userText.includes('测试人工接管与虚拟光标') || userText.includes('用户刚刚手动接管')) {
+        if (userText.includes('用户刚刚手动接管')) {
+          // Find if a fresh get_page_state occurred AFTER the takeover system notice
+          const lastUserIdx = [...messages].map((m) => m.role).lastIndexOf('user');
+          const postTakeoverTools = messages.slice(lastUserIdx + 1).filter((m) => m.role === 'tool');
+          if (postTakeoverTools.length === 0) {
+            sendSSEToolCalls(res, [{ id: 'tk_read_after', name: 'get_page_state', args: {} }]);
+            return;
+          }
+          const buyerAfter = latestSnapshot?.interactiveElements?.find((e) => e.name === 'buyerName')?.value || '';
+          sendSSEText(res, `已重新读取页面并确认你手动修改后的联系人姓名为：**${buyerAfter}**，人工接管与重新观测闭环正常。`);
+          return;
+        }
+        takeoverStep += 1;
+        if (takeoverStep === 1) {
+          sendSSEToolCalls(res, [{ id: 'tk_read_1', name: 'get_page_state', args: {} }]);
+          return;
+        }
+        if (takeoverStep === 2) {
+          const buyerInput = latestSnapshot?.interactiveElements?.find((e) => e.name === 'buyerName');
+          sendSSEToolCalls(res, [{
+            id: 'tk_type_1',
+            name: 'type_text',
+            args: { elementId: buyerInput.id, text: '自动填写初稿', clearFirst: true, pressEnter: false, reason: '初填采购联系人' },
+          }]);
+          return;
+        }
+        if (takeoverStep === 3) {
+          // Pause briefly on a wait tool so the E2E test can verify shield locking, virtual cursor, and click in-page "接管"
+          sendSSEToolCalls(res, [{ id: 'tk_wait', name: 'wait_for_page', args: { ms: 6000 } }]);
+          return;
+        }
+        sendSSEText(res, '等待结束。');
         return;
       }
 
@@ -584,6 +622,73 @@ async function main() {
     await textarea.press('Enter');
     await sp.getByText('已完成标签页管理测试').waitFor({ timeout: 15000 });
     console.log('[PASS] Scenario 3: Tab open / list / close verified!');
+
+    // Test 4: Strategy A Input Shield + Virtual Agent Cursor + In-Page Takeover + Re-observe
+    await appPage.bringToFront();
+    await appPage.goto(webApp.url, { waitUntil: 'networkidle' });
+    await sp.bringToFront();
+    await sp.getByTitle('新建对话').click();
+    await textarea.fill('测试人工接管与虚拟光标：先帮我填一下采购联系人');
+    await textarea.press('Enter');
+
+    // Switch to appPage while agent is executing (during tk_wait) and inspect Strategy A Overlay + Virtual Cursor
+    await appPage.bringToFront();
+    await appPage.waitForFunction(() => {
+      const host = document.querySelector('[data-pagepilot-overlay="true"]');
+      if (!host || !host.shadowRoot) return false;
+      const shield = host.shadowRoot.querySelector('[data-pp-shield="true"]');
+      const cursor = host.shadowRoot.querySelector('[data-pp-cursor="true"]');
+      return Boolean(shield?.classList.contains('locked') && cursor?.classList.contains('visible'));
+    }, { timeout: 15000 });
+
+    // Verify clicking on the webpage while locked is intercepted by the Input Shield (hint pops up & button doesn't get clicked)
+    // Verify clicking a visible button on the webpage while locked is intercepted by the Input Shield (form is NOT submitted & hint pops up)
+    const submitBtnBox = await appPage.locator('#submit-order-btn').boundingBox();
+    if (!submitBtnBox) {
+      throw new Error('Expected #submit-order-btn to have a bounding box');
+    }
+    await appPage.mouse.click(submitBtnBox.x + submitBtnBox.width / 2, submitBtnBox.y + submitBtnBox.height / 2);
+    const orderResultVisibleDuringLock = await appPage.locator('#order-result').isVisible();
+    if (orderResultVisibleDuringLock) {
+      throw new Error('Strategy A Input Shield failed: clicking #submit-order-btn passed through and submitted the form!');
+    }
+    const hintVisible = await appPage.evaluate(() => {
+      const host = document.querySelector('[data-pagepilot-overlay="true"]');
+      return Boolean(host?.shadowRoot?.querySelector('.pp-hint')?.classList.contains('visible'));
+    });
+    if (!hintVisible) {
+      throw new Error('Expected Strategy A Input Shield to intercept click and show takeover hint');
+    }
+    await appPage.screenshot({ path: path.join(SCREENSHOT_DIR, '06-strategy-a-shield-and-cursor.png') });
+    console.log('[PASS] Scenario 4a: Strategy A Input Shield blocked user click and Virtual Agent Cursor rendered cleanly!');
+
+    // Click in-page floating capsule "接管" button to unlock page and enter human_takeover
+    await appPage.evaluate(() => {
+      const host = document.querySelector('[data-pagepilot-overlay="true"]');
+      host?.shadowRoot?.querySelector('[data-pp-action="takeover"]')?.click();
+    });
+
+    // Verify shield unlocks immediately and Side Panel shows takeover card
+    await appPage.waitForFunction(() => {
+      const host = document.querySelector('[data-pagepilot-overlay="true"]');
+      const shield = host?.shadowRoot?.querySelector('[data-pp-shield="true"]');
+      return Boolean(shield && !shield.classList.contains('locked'));
+    }, { timeout: 8000 });
+
+    // Human edits the buyer-name input directly on the unlocked webpage
+    await appPage.waitForTimeout(220);
+    await appPage.locator('#buyer-name').fill('陈思远（人工修改）');
+    await appPage.screenshot({ path: path.join(SCREENSHOT_DIR, '07-human-takeover-unlocked.png') });
+
+    // Verify Side Panel shows "你正在手动接管页面" and click "交还并继续"
+    await sp.bringToFront();
+    await sp.getByText('你正在手动接管页面', { exact: true }).waitFor({ timeout: 10000 });
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '08-sidepanel-takeover-card.png') });
+    await sp.getByRole('button', { name: '交还并继续' }).click();
+
+    // Agent re-observes DOM and reports the exact human-edited value!
+    await sp.getByText('陈思远（人工修改）').waitFor({ timeout: 15000 });
+    console.log('[PASS] Scenario 4b: Human takeover unlocked page, manual edit persisted, resume forced Re-observe!');
 
     console.log('\nALL E2E SCENARIOS PASSED!');
   } finally {

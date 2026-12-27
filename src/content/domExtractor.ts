@@ -37,6 +37,10 @@ export class ElementRegistry {
     this.currentSnapshotId = snapshotId;
   }
 
+  public invalidate(): void {
+    this.reset('');
+  }
+
   public register(id: number, el: HTMLElement): void {
     this.map.set(id, el);
     this.reverseMap.set(el, id);

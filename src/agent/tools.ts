@@ -313,7 +313,7 @@ export function createBrowserTools(
             showOverlay: settings.showPageOverlay,
           });
           if (res.changedUrl) {
-            const active = await bridge.getActiveTab();
+            const active = await bridge.resolveTargetTab();
             if (active?.id !== undefined) {
               await bridge.waitForTabComplete(active.id, 8000);
             }
@@ -349,7 +349,7 @@ export function createBrowserTools(
             showOverlay: settings.showPageOverlay,
           });
           if (pressEnter || res.changedUrl) {
-            const active = await bridge.getActiveTab();
+            const active = await bridge.resolveTargetTab();
             if (active?.id !== undefined) {
               await bridge.waitForTabComplete(active.id, 6000);
             }
@@ -417,11 +417,25 @@ export function createBrowserTools(
         text: z.string().optional().describe('等待页面出现的文本'),
         ms: z.number().int().min(200).max(10000).optional().describe('最长等待毫秒数，默认 3000'),
       }),
-      execute: async ({ selector, text, ms }) =>
+      execute: async ({ selector, text, ms }, options) =>
         runExclusive(async () => {
           if (!selector && !text) {
             const delay = Math.min(Math.max(ms ?? 1000, 200), 8000);
-            await new Promise((r) => setTimeout(r, delay));
+            await new Promise<void>((resolve) => {
+              if (options?.abortSignal?.aborted) {
+                resolve();
+                return;
+              }
+              const timer = setTimeout(() => {
+                options?.abortSignal?.removeEventListener('abort', onAbort);
+                resolve();
+              }, delay);
+              const onAbort = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              options?.abortSignal?.addEventListener('abort', onAbort, { once: true });
+            });
             return { ok: true, message: `已等待 ${delay}ms。` };
           }
           await callbacks.onOverlayStatus(text ? `等待页面出现「${text}」…` : '等待页面内容加载…');
