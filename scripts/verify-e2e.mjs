@@ -81,6 +81,11 @@ function createTestWebApp() {
         <span id="copy-status">未复制</span>
       </div>
     </section>
+
+    <section class="card" id="canvas-benchmark">
+      <h2>三、纯 Canvas 视觉基准图（DOM_TEXT: NONE）</h2>
+      <canvas id="benchmark-canvas" width="640" height="220" style="width:100%;max-width:640px;border:1px solid #cbd5e1;border-radius:8px;display:block;"></canvas>
+    </section>
   </main>
   <script>
     const PRODUCTS = [
@@ -136,6 +141,24 @@ function createTestWebApp() {
     });
 
     renderProducts();
+
+    // Draw pure-pixel Canvas chart with zero DOM text
+    (function drawCanvasChart() {
+      const canvas = document.getElementById('benchmark-canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('Agent Success Rate Benchmark', 20, 32);
+      ctx.fillStyle = '#2563eb';
+      ctx.fillText('CODE: VIS-8492', 480, 32);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(20, 60, 460, 34);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('PagePilot-Pro  94.2%  (3.1 steps)', 32, 82);
+    })();
   </script>
 </body>
 </html>`;
@@ -252,6 +275,7 @@ function createMockOpenAIServer(appUrl) {
   let taskStep = 0;
   let tabStep = 0;
   let takeoverStep = 0;
+  let visionAudit = null;
 
   const server = http.createServer((req, res) => {
     if (req.method === 'OPTIONS') {
@@ -300,6 +324,10 @@ function createMockOpenAIServer(appUrl) {
 
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
       const userText = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content || '');
+      const allUserText = messages
+        .filter((m) => m.role === 'user')
+        .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '')))
+        .join('\n');
       const toolResults = messages.filter((m) => m.role === 'tool');
 
       // Find latest get_page_state snapshot from tool results
@@ -317,6 +345,50 @@ function createMockOpenAIServer(appUrl) {
       // Scenario 1: Basic conversational chat
       if (userText.includes('你好，请简单介绍')) {
         sendSSEText(res, '你好！我是 **PagePilot**，可以陪你日常对话，也能理解当前网页并替你完成查找、滚动、点击、填表和标签页管理等连续操作。');
+        return;
+      }
+
+      // Scenario 7: Pure Canvas chart multimodal screenshot promotion verification
+      if (allUserText.includes('纯 Canvas 视觉基准图')) {
+        const shotToolIdx = messages.findIndex(
+          (m) => m.role === 'tool' && m.tool_call_id === 'vis_shot_1',
+        );
+        if (shotToolIdx === -1) {
+          sendSSEToolCalls(res, [
+            {
+              id: 'vis_shot_1',
+              name: 'capture_screenshot',
+              args: { reason: '查看 Canvas 基准图' },
+            },
+          ]);
+          return;
+        }
+        const toolContent = String(messages[shotToolIdx]?.content || '');
+        const nextUserMsg = messages[shotToolIdx + 1];
+        const nextParts = Array.isArray(nextUserMsg?.content) ? nextUserMsg.content : [];
+        const imgPart = nextParts.find(
+          (p) => p && p.type === 'image_url' && typeof p.image_url?.url === 'string',
+        );
+        const dataUrl = imgPart?.image_url?.url || '';
+        const base64Body = dataUrl.startsWith('data:image/jpeg;base64,')
+          ? dataUrl.slice('data:image/jpeg;base64,'.length)
+          : '';
+        const rawBuf = base64Body ? Buffer.from(base64Body, 'base64') : Buffer.alloc(0);
+        const jpegMagicValid =
+          rawBuf.length > 3 && rawBuf[0] === 0xff && rawBuf[1] === 0xd8 && rawBuf[2] === 0xff;
+        visionAudit = {
+          toolHadRawBase64: toolContent.includes('/9j/') || toolContent.length > 500,
+          promotedUserRole: nextUserMsg?.role === 'user',
+          promotedUserHadImageUrl: Boolean(imgPart),
+          jpegMagicValid,
+          jpegBytes: rawBuf.length,
+          toolContentPreview: toolContent.slice(0, 260),
+          nextMsgRole: nextUserMsg?.role ?? null,
+        };
+        sendSSEText(
+          res,
+          '已通过多模态截图读取 Canvas 图表：最高成功率模型为 PagePilot-Pro（94.2%，平均 3.1 步），视觉核验码 VIS-8492。',
+        );
         return;
       }
 
@@ -550,6 +622,7 @@ function createMockOpenAIServer(appUrl) {
         server,
         url: `http://127.0.0.1:${addr.port}/v1`,
         getAuditStats: () => ({ sawIncludeUsage, ...expectedAudit }),
+        getVisionAudit: () => visionAudit,
       });
     });
   });
@@ -883,6 +956,33 @@ async function main() {
       throw new Error(`Real clipboard mismatch! expected "${expectedCode}", got "${realClipboardText}"`);
     }
     console.log('[PASS] Scenario 6: Unfocused webpage "复制代码" succeeded, wrote exact code to real system clipboard, and tore down MAIN hook cleanly!');
+
+    // Scenario 7: Pure Canvas chart multimodal capture_screenshot (real captureVisibleTab -> promoted image_url user message)
+    await appPage.bringToFront();
+    await appPage.locator('#canvas-benchmark').scrollIntoViewIfNeeded();
+    await sp.bringToFront();
+    await sp.getByTitle('模型与安全设置').click();
+    await sp.getByText('视口截图多模态兜底').click();
+    await sp.getByRole('button', { name: '保存设置' }).click();
+    await sp.getByTitle('新建对话').click();
+    await textarea.fill('请查看本页的纯 Canvas 视觉基准图并读取核验码');
+    await textarea.press('Enter');
+    await sp.getByText('VIS-8492').waitFor({ timeout: 15000 });
+
+    const visionAudit = mockLlm.getVisionAudit();
+    if (
+      !visionAudit ||
+      visionAudit.toolHadRawBase64 ||
+      !visionAudit.promotedUserRole ||
+      !visionAudit.promotedUserHadImageUrl ||
+      !visionAudit.jpegMagicValid ||
+      visionAudit.jpegBytes < 2000
+    ) {
+      throw new Error(`Scenario 7 multimodal vision payload failed: ${JSON.stringify(visionAudit)}`);
+    }
+    console.log(
+      `[PASS] Scenario 7: capture_screenshot promoted valid JPEG (${visionAudit.jpegBytes} bytes) to role="user" image_url with zero raw base64 in role="tool"!`,
+    );
 
     console.log('\nALL E2E SCENARIOS PASSED!');
   } finally {

@@ -10,6 +10,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import type { ExtensionSettings } from '../types/messages';
+import { createToolImagePromotionMiddleware } from './multimodalToolBridge';
 
 export function createLanguageModel(settings: ExtensionSettings): LanguageModel {
   const modelId = settings.model.trim();
@@ -28,7 +29,10 @@ export function createLanguageModel(settings: ExtensionSettings): LanguageModel 
         apiKey: apiKey || 'ollama',
         includeUsage: true,
       });
-      return provider.chatModel(modelId);
+      return wrapLanguageModel({
+        model: provider.chatModel(modelId),
+        middleware: createToolImagePromotionMiddleware(),
+      });
     }
 
     case 'openai': {
@@ -37,7 +41,10 @@ export function createLanguageModel(settings: ExtensionSettings): LanguageModel 
         apiKey,
         baseURL,
       });
-      return provider.chat(modelId);
+      return wrapLanguageModel({
+        model: provider.chat(modelId),
+        middleware: createToolImagePromotionMiddleware(),
+      });
     }
 
     case 'anthropic': {

@@ -562,7 +562,7 @@ export class BrowserBridge {
     try {
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
         format: 'jpeg',
-        quality: 75,
+        quality: 85,
       });
       return dataUrl;
     } finally {

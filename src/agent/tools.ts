@@ -541,7 +541,7 @@ export function createBrowserTools(
   if (settings.enableVisionFallback) {
     tools.capture_screenshot = tool({
       description:
-        '截取当前浏览器活动标签页的可见区域截图（JPEG），用于识别纯图标按钮或复杂视觉布局。仅在 DOM 文本信息不足时使用。',
+        '截取当前浏览器活动标签页的可见区域截图（JPEG），用于识别纯图标按钮、Canvas/图片图表或复杂视觉布局。仅在 DOM 文本信息不足时使用。',
       inputSchema: z.object({
         reason: z.string().optional().describe('可选，≤ 10 字简述截图原因'),
       }),
@@ -559,7 +559,10 @@ export function createBrowserTools(
         return {
           type: 'content',
           value: [
-            { type: 'text', text: '以下为当前浏览器活动标签页的可见区域截图：' },
+            {
+              type: 'text',
+              text: '以下为当前浏览器活动标签页的可见区域截图，请直接通过视觉观察图中的文字、数值、图表与核验码：',
+            },
             {
               type: 'file',
               data: { type: 'data', data: output.base64 },
