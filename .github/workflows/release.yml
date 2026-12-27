@@ -105,7 +105,7 @@ jobs:
           1. 在下方 **Assets** 中下载 \`${ZIP_NAME}\` 并解压到本地目录。
           2. 在 Chrome 地址栏打开 \`chrome://extensions/\`，开启右上角 **开发者模式**。
           3. 点击 **加载已解压的扩展程序**，选择解压后的目录。
-          4. 点击浏览器工具栏上的 **PagePilot** 图标打开 Side Panel，点击右上角设置填入你的模型 API Key（支持 OpenRouter / OpenAI / DeepSeek / Qwen / Anthropic / Gemini / Ollama）即可开始使用。
+          4. 点击浏览器工具栏上的 **PagePilot** 图标打开 Side Panel，点击底部输入栏的设置图标填入你的模型 API Key（支持 OpenRouter / OpenAI / DeepSeek / Qwen / Anthropic / Gemini / Ollama）即可开始使用。
 
           ### 校验值
           详见附件 \`SHA256SUMS.txt\`。
