@@ -1,0 +1,180 @@
+import type { ModelMessage } from 'ai';
+
+export type ProviderKind = 'openai-compatible' | 'openai' | 'anthropic' | 'google';
+
+export type ApprovalMode = 'ask' | 'auto';
+
+export interface ExtensionSettings {
+  provider: ProviderKind;
+  presetId: string;
+  apiKey: string;
+  baseURL: string;
+  model: string;
+  approvalMode: ApprovalMode;
+  enableVisionFallback: boolean;
+  maxSteps: number;
+  showPageOverlay: boolean;
+}
+
+export type PlanStepStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'skipped';
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  status: PlanStepStatus;
+  note?: string;
+}
+
+export interface AgentPlan {
+  goal: string;
+  steps: PlanStep[];
+  updatedAt: number;
+}
+
+export type ToolStepStatus =
+  | 'running'
+  | 'awaiting_approval'
+  | 'approved'
+  | 'denied'
+  | 'completed'
+  | 'error';
+
+export interface ToolStepRecord {
+  id: string;
+  toolName: string;
+  label: string;
+  summary: string;
+  input: Record<string, unknown>;
+  status: ToolStepStatus;
+  outputSummary?: string;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+  approvalId?: string;
+  approvalReason?: string;
+}
+
+export type OutcomeStatus = 'success' | 'partial' | 'failed';
+
+export interface OutcomeVerdict {
+  status: OutcomeStatus;
+  summary: string;
+  verification: string;
+  highlights: string[];
+  reportedAt: number;
+}
+
+export interface PendingApproval {
+  approvalId: string;
+  toolCallId: string;
+  toolName: string;
+  label: string;
+  summary: string;
+  reason: string;
+  input: Record<string, unknown>;
+  createdAt: number;
+}
+
+export interface ChatTurnMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  isStreaming?: boolean;
+  plan?: AgentPlan;
+  steps?: ToolStepRecord[];
+  outcome?: OutcomeVerdict;
+  error?: string;
+  stoppedManually?: boolean;
+  steeringNotes?: string[];
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatTurnMessage[];
+  /** Serialized Vercel AI SDK ModelMessage history for multi-turn continuation */
+  modelMessages: ModelMessage[];
+}
+
+export type RunPhase =
+  | 'idle'
+  | 'running'
+  | 'awaiting_approval'
+  | 'stopping';
+
+export interface ActiveRunState {
+  sessionId: string | null;
+  phase: RunPhase;
+  currentActionLabel: string | null;
+  stepCount: number;
+  maxSteps: number;
+  pendingApproval: PendingApproval | null;
+}
+
+export interface ActiveTabSummary {
+  id: number | null;
+  title: string;
+  url: string;
+  injectable: boolean;
+  restrictedReason?: string;
+}
+
+/** Messages sent from Side Panel -> Background over chrome.runtime.Port */
+export type ClientPortMessage =
+  | { type: 'INIT_STATE' }
+  | { type: 'REFRESH_ACTIVE_TAB' }
+  | { type: 'SEND_PROMPT'; sessionId: string; prompt: string }
+  | { type: 'STEER_RUN'; sessionId: string; message: string }
+  | { type: 'STOP_RUN'; sessionId: string }
+  | {
+      type: 'RESOLVE_APPROVAL';
+      sessionId: string;
+      approvalId: string;
+      decision: 'approve' | 'deny' | 'takeover';
+      note?: string;
+    }
+  | { type: 'CREATE_SESSION' }
+  | { type: 'SELECT_SESSION'; sessionId: string }
+  | { type: 'DELETE_SESSION'; sessionId: string }
+  | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
+  | { type: 'TEST_CONNECTION'; settings: ExtensionSettings };
+
+/** Messages sent from Background -> Side Panel over chrome.runtime.Port */
+export type ServerPortMessage =
+  | {
+      type: 'STATE_SYNC';
+      settings: ExtensionSettings;
+      sessions: ChatSession[];
+      activeSessionId: string;
+      runState: ActiveRunState;
+      activeTab: ActiveTabSummary;
+    }
+  | {
+      type: 'SESSION_UPDATED';
+      session: ChatSession;
+    }
+  | {
+      type: 'RUN_STATE_UPDATED';
+      runState: ActiveRunState;
+    }
+  | {
+      type: 'ACTIVE_TAB_UPDATED';
+      activeTab: ActiveTabSummary;
+    }
+  | {
+      type: 'SETTINGS_UPDATED';
+      settings: ExtensionSettings;
+    }
+  | {
+      type: 'TEST_CONNECTION_RESULT';
+      ok: boolean;
+      message: string;
+      latencyMs?: number;
+    }
+  | {
+      type: 'ERROR_TOAST';
+      message: string;
+    };

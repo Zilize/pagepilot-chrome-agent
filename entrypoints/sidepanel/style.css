@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+:root {
+  --pp-bg: #F8F8F7;
+  --pp-surface: #FFFFFF;
+  --pp-subtle: #F2F2EF;
+  --pp-border: #E7E7E3;
+  --pp-border-strong: #D4D4CE;
+  --pp-ink: #18181B;
+  --pp-ink-secondary: #52525B;
+  --pp-ink-muted: #8E8E93;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--pp-bg);
+  color: var(--pp-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Minimal hairline scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.14);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 24, 27, 0.28);
+}
+
+/* Editorial monochrome Markdown typography */
+.pp-markdown {
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: #1F1F22;
+  word-break: break-word;
+  letter-spacing: -0.005em;
+}
+
+.pp-markdown p {
+  margin: 0 0 0.65rem 0;
+}
+
+.pp-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.pp-markdown strong {
+  font-weight: 600;
+  color: #111113;
+}
+
+.pp-markdown ul,
+.pp-markdown ol {
+  margin: 0.4rem 0 0.65rem 0;
+  padding-left: 1.2rem;
+}
+
+.pp-markdown ul {
+  list-style-type: disc;
+}
+
+.pp-markdown ol {
+  list-style-type: decimal;
+}
+
+.pp-markdown li {
+  margin: 0.24rem 0;
+}
+
+.pp-markdown li::marker {
+  color: #A1A1AA;
+}
+
+.pp-markdown h1,
+.pp-markdown h2,
+.pp-markdown h3 {
+  font-weight: 600;
+  color: #111113;
+  letter-spacing: -0.015em;
+  margin: 0.85rem 0 0.4rem 0;
+  line-height: 1.35;
+}
+
+.pp-markdown h1 {
+  font-size: 15px;
+}
+
+.pp-markdown h2 {
+  font-size: 14px;
+}
+
+.pp-markdown h3 {
+  font-size: 13.5px;
+}
+
+.pp-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  background: #EFEFEC;
+  color: #18181B;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+}
+
+.pp-markdown pre {
+  background: #18181B;
+  color: #F4F4F5;
+  padding: 11px 13px;
+  border-radius: 10px;
+  overflow-x: auto;
+  margin: 0.6rem 0;
+}
+
+.pp-markdown pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+.pp-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 0.6rem 0;
+}
+
+.pp-markdown th,
+.pp-markdown td {
+  border: 1px solid #E7E7E3;
+  padding: 6px 9px;
+  text-align: left;
+}
+
+.pp-markdown th {
+  background: #F4F4F1;
+  font-weight: 600;
+  color: #18181B;
+}
+
+.pp-markdown a {
+  color: #18181B;
+  text-decoration: underline;
+  text-decoration-color: #A1A1AA;
+  text-underline-offset: 3px;
+}
+
+.pp-markdown a:hover {
+  text-decoration-color: #18181B;
+}
+
+.pp-markdown blockquote {
+  border-left: 2px solid #D4D4CE;
+  padding-left: 11px;
+  color: #52525B;
+  margin: 0.5rem 0;
+}

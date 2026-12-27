@@ -1,0 +1,559 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { chromium } from 'playwright-core';
+
+const EXTENSION_PATH = path.resolve('..', 'chrome-browser-agent', '.output', 'chrome-mv3');
+const SCREENSHOT_DIR = path.resolve('.e2e-artifacts');
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+// 1. Real interactive multi-step test web app (search, filter, scroll, form, submit)
+function createTestWebApp() {
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>NovaGear 硬件商店 — 真实交互测试页</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+    header { background: #0f172a; color: #fff; padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 900px; margin: 24px auto; padding: 0 20px 80px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+    .search-row { display: flex; gap: 10px; }
+    input, select { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+    button { padding: 9px 16px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 16px; }
+    .product { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }
+    .product.selected { border-color: #2563eb; background: #eff6ff; }
+    .spacer { height: 560px; display: flex; align-items: center; justify-content: center; color: #94a3b8; border: 1px dashed #cbd5e1; border-radius: 12px; margin-bottom: 20px; }
+    #order-result { margin-top: 16px; padding: 14px; border-radius: 10px; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; display: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>NovaGear</strong> 智能外设采购平台</div>
+    <span id="status-pill">在线库存充足</span>
+  </header>
+  <main>
+    <section class="card">
+      <h1>企业采购目录</h1>
+      <p>搜索设备、选择型号并填写下方采购询价单。</p>
+      <div class="search-row">
+        <input id="search-input" type="search" placeholder="输入产品关键词搜索，例如 机械键盘" style="flex:1" />
+        <button id="search-btn" type="button">搜索</button>
+      </div>
+      <div id="product-list" class="grid"></div>
+    </section>
+
+    <div class="spacer">向下滚动查看企业采购询价单</div>
+
+    <section class="card">
+      <h2>提交采购询价单</h2>
+      <p id="selected-summary">当前未选择设备</p>
+      <form id="inquiry-form" style="display:grid; gap:12px; max-width:460px;">
+        <div>
+          <label for="buyer-name">采购联系人</label><br/>
+          <input id="buyer-name" name="buyerName" type="text" placeholder="请输入联系人姓名" style="width:100%" />
+        </div>
+        <div>
+          <label for="tier-select">服务等级</label><br/>
+          <select id="tier-select" name="tier" style="width:100%">
+            <option value="standard">标准质保（1年）</option>
+            <option value="enterprise">企业尊享（3年上门）</option>
+          </select>
+        </div>
+        <div>
+          <button id="submit-order-btn" type="submit">提交采购单</button>
+        </div>
+      </form>
+      <div id="order-result"></div>
+    </section>
+  </main>
+  <script>
+    const PRODUCTS = [
+      { id: 'kb-1', name: 'KeyPro 87 静音机械键盘', price: '¥699', tag: '机械键盘' },
+      { id: 'ms-1', name: 'AeroMouse Pro 无线鼠标', price: '¥399', tag: '鼠标' },
+      { id: 'mn-1', name: 'UltraView 27 4K 显示器', price: '¥2499', tag: '显示器' },
+    ];
+    let selectedProduct = null;
+
+    function renderProducts(filter = '') {
+      const list = document.getElementById('product-list');
+      const f = filter.trim().toLowerCase();
+      const items = PRODUCTS.filter(p => !f || p.name.toLowerCase().includes(f) || p.tag.toLowerCase().includes(f));
+      list.innerHTML = items.map(p => \`
+        <div class="product \${selectedProduct === p.name ? 'selected' : ''}">
+          <h3>\${p.name}</h3>
+          <p>价格：\${p.price}</p>
+          <button type="button" data-select="\${p.name}">选择此设备</button>
+        </div>
+      \`).join('') || '<p>未找到匹配设备</p>';
+
+      list.querySelectorAll('button[data-select]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedProduct = btn.getAttribute('data-select');
+          document.getElementById('selected-summary').textContent = '已选择设备：' + selectedProduct;
+          renderProducts(document.getElementById('search-input').value);
+        });
+      });
+    }
+
+    document.getElementById('search-btn').addEventListener('click', () => {
+      renderProducts(document.getElementById('search-input').value);
+    });
+
+    document.getElementById('inquiry-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('buyer-name').value;
+      const tier = document.getElementById('tier-select').value;
+      const res = document.getElementById('order-result');
+      res.style.display = 'block';
+      res.textContent = \`提交成功！单号 #ORD-2026 | 设备：\${selectedProduct || '未选'} | 联系人：\${name} | 等级：\${tier}\`;
+    });
+
+    renderProducts();
+  </script>
+</body>
+</html>`;
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/about') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>NovaGear 关于我们</title></head><body><h1>关于 NovaGear</h1><p>企业级外设采购服务。</p></body></html>');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, url: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
+// 2. Deterministic OpenAI-compatible SSE streaming server exercising real Vercel AI SDK v7 client
+function createMockOpenAIServer(appUrl) {
+  function sendSSEText(res, text) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+    });
+    const id = 'chatcmpl-' + Date.now();
+    const chunks = [text.slice(0, Math.ceil(text.length / 2)), text.slice(Math.ceil(text.length / 2))];
+    for (const c of chunks) {
+      if (!c) continue;
+      res.write(`data: ${JSON.stringify({
+        id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+        choices: [{ index: 0, delta: { role: 'assistant', content: c }, finish_reason: null }],
+      })}\n\n`);
+    }
+    res.write(`data: ${JSON.stringify({
+      id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  }
+
+  function sendSSEToolCalls(res, toolCalls) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+    });
+    const id = 'chatcmpl-' + Date.now();
+    toolCalls.forEach((tc, index) => {
+      res.write(`data: ${JSON.stringify({
+        id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+        choices: [{
+          index: 0,
+          delta: {
+            role: 'assistant',
+            tool_calls: [{
+              index,
+              id: tc.id,
+              type: 'function',
+              function: { name: tc.name, arguments: JSON.stringify(tc.args) },
+            }],
+          },
+          finish_reason: null,
+        }],
+      })}\n\n`);
+    });
+    res.write(`data: ${JSON.stringify({
+      id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+      choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  }
+
+  let taskStep = 0;
+  let tabStep = 0;
+
+  const server = http.createServer((req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': '*',
+        'Access-Control-Allow-Methods': '*',
+      });
+      res.end();
+      return;
+    }
+
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const payload = JSON.parse(body || '{}');
+      const messages = payload.messages || [];
+
+      // Non-streaming connection test
+      if (!payload.stream) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({
+          id: 'chatcmpl-test',
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model: 'mock-gpt',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+        }));
+        return;
+      }
+
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      const userText = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content || '');
+      const toolResults = messages.filter((m) => m.role === 'tool');
+
+      // Find latest get_page_state snapshot from tool results
+      let latestSnapshot = null;
+      for (const m of [...toolResults].reverse()) {
+        try {
+          const parsed = typeof m.content === 'string' ? JSON.parse(m.content) : m.content;
+          if (parsed && Array.isArray(parsed.interactiveElements)) {
+            latestSnapshot = parsed;
+            break;
+          }
+        } catch {}
+      }
+
+      // Scenario 1: Basic conversational chat
+      if (userText.includes('你好，请简单介绍')) {
+        sendSSEText(res, '你好！我是 **PagePilot**，可以陪你日常对话，也能理解当前网页并替你完成查找、滚动、点击、填表和标签页管理等连续操作。');
+        return;
+      }
+
+      // Scenario 3: Tab management
+      if (userText.includes('测试标签页管理')) {
+        tabStep += 1;
+        if (tabStep === 1) {
+          sendSSEToolCalls(res, [{
+            id: 'tab_open_1',
+            name: 'open_tab',
+            args: { url: `${appUrl}/about`, active: false },
+          }]);
+          return;
+        }
+        if (tabStep === 2) {
+          sendSSEToolCalls(res, [{ id: 'tab_list_1', name: 'list_tabs', args: {} }]);
+          return;
+        }
+        if (tabStep === 3) {
+          const lastTool = JSON.parse(toolResults[toolResults.length - 1].content);
+          const aboutTab = (lastTool.tabs || []).find((t) => (t.url || '').includes('/about'));
+          if (aboutTab) {
+            sendSSEToolCalls(res, [{ id: 'tab_close_1', name: 'close_tabs', args: { tabIds: [aboutTab.id] } }]);
+            return;
+          }
+        }
+        sendSSEText(res, '已完成标签页管理测试：已打开 `/about` 新标签页、读取全部标签页列表并关闭了临时标签页。');
+        return;
+      }
+
+      // Scenario 2: Full Multi-step Browser Task (Plan -> Read -> Search -> Click -> Scroll -> Fill Form -> Approval on Submit -> Verify -> Outcome)
+      taskStep += 1;
+      if (taskStep === 1) {
+        sendSSEToolCalls(res, [{
+          id: 'c_plan_1',
+          name: 'update_plan',
+          args: {
+            goal: '搜索机械键盘并填写提交企业采购询价单',
+            steps: [
+              { id: 's1', title: '读取当前商店页面并搜索「机械键盘」', status: 'in_progress' },
+              { id: 's2', title: '选择 KeyPro 87 机械键盘', status: 'pending' },
+              { id: 's3', title: '滚动到表单区填写联系人与服务等级', status: 'pending' },
+              { id: 's4', title: '提交采购单并核验单号', status: 'pending' },
+            ],
+          },
+        }]);
+        return;
+      }
+      if (taskStep === 2) {
+        sendSSEToolCalls(res, [{ id: 'c_read_1', name: 'get_page_state', args: {} }]);
+        return;
+      }
+      if (taskStep === 3) {
+        const searchEl = latestSnapshot.interactiveElements.find((e) => e.type === 'search');
+        sendSSEToolCalls(res, [{
+          id: 'c_type_search',
+          name: 'type_text',
+          args: { elementId: searchEl.id, text: '机械键盘', clearFirst: true, pressEnter: false, reason: '输入搜索关键词' },
+        }]);
+        return;
+      }
+      if (taskStep === 4) {
+        const searchBtn = latestSnapshot.interactiveElements.find((e) => e.text === '搜索');
+        sendSSEToolCalls(res, [{
+          id: 'c_click_search',
+          name: 'click_element',
+          args: { elementId: searchBtn.id, reason: '点击搜索按钮筛选商品' },
+        }]);
+        return;
+      }
+      if (taskStep === 5) {
+        sendSSEToolCalls(res, [{ id: 'c_read_2', name: 'get_page_state', args: {} }]);
+        return;
+      }
+      if (taskStep === 6) {
+        const selectBtn = latestSnapshot.interactiveElements.find((e) => e.text === '选择此设备');
+        sendSSEToolCalls(res, [{
+          id: 'c_select_prod',
+          name: 'click_element',
+          args: { elementId: selectBtn.id, reason: '选择 KeyPro 87 机械键盘' },
+        }]);
+        return;
+      }
+      if (taskStep === 7) {
+        sendSSEToolCalls(res, [{ id: 'c_scroll', name: 'scroll_page', args: { direction: 'bottom' } }]);
+        return;
+      }
+      if (taskStep === 8) {
+        sendSSEToolCalls(res, [{ id: 'c_read_3', name: 'get_page_state', args: {} }]);
+        return;
+      }
+      if (taskStep === 9) {
+        const buyerInput = latestSnapshot.interactiveElements.find((e) => e.name === 'buyerName');
+        sendSSEToolCalls(res, [{
+          id: 'c_type_buyer',
+          name: 'type_text',
+          args: { elementId: buyerInput.id, text: '林明', clearFirst: true, pressEnter: false, reason: '填写采购联系人姓名' },
+        }]);
+        return;
+      }
+      if (taskStep === 10) {
+        const tierSelect = latestSnapshot.interactiveElements.find((e) => e.name === 'tier');
+        sendSSEToolCalls(res, [{
+          id: 'c_select_tier',
+          name: 'select_option',
+          args: { elementId: tierSelect.id, valueOrLabel: '企业尊享（3年上门）', reason: '选择企业尊享服务等级' },
+        }]);
+        return;
+      }
+      if (taskStep === 11) {
+        // Clicking type="submit" button triggers Ask Mode Approval Card!
+        const submitBtn = latestSnapshot.interactiveElements.find((e) => e.type === 'submit');
+        sendSSEToolCalls(res, [{
+          id: 'c_submit',
+          name: 'click_element',
+          args: { elementId: submitBtn.id, reason: '点击提交采购单' },
+        }]);
+        return;
+      }
+      if (taskStep === 12) {
+        sendSSEToolCalls(res, [{ id: 'c_read_final', name: 'get_page_state', args: {} }]);
+        return;
+      }
+      if (taskStep === 13) {
+        const verified = (latestSnapshot?.textSummary || '').includes('#ORD-2026');
+        sendSSEToolCalls(res, [
+          {
+            id: 'c_plan_done',
+            name: 'update_plan',
+            args: {
+              goal: '搜索机械键盘并填写提交企业采购询价单',
+              steps: [
+                { id: 's1', title: '读取当前商店页面并搜索「机械键盘」', status: 'done' },
+                { id: 's2', title: '选择 KeyPro 87 机械键盘', status: 'done' },
+                { id: 's3', title: '滚动到表单区填写联系人与服务等级', status: 'done' },
+                { id: 's4', title: '提交采购单并核验单号', status: verified ? 'done' : 'failed' },
+              ],
+            },
+          },
+          {
+            id: 'c_outcome',
+            name: 'report_outcome',
+            args: {
+              status: verified ? 'success' : 'failed',
+              summary: verified
+                ? '已成功搜索并选中 KeyPro 87 静音机械键盘，填写采购单并在你的确认后完成提交。'
+                : '未能检测到提交成功单号。',
+              verification: verified
+                ? '最终页面已显示「提交成功！单号 #ORD-2026 | 设备：KeyPro 87 静音机械键盘 | 联系人：林明 | 等级：enterprise」。'
+                : '未发现订单回执文本。',
+              highlights: [
+                '已筛选并选中：KeyPro 87 静音机械键盘（¥699）',
+                '联系人：林明 · 服务等级：企业尊享（3年上门）',
+                '回执单号：#ORD-2026',
+              ],
+            },
+          },
+        ]);
+        return;
+      }
+
+      sendSSEText(res, '采购询价单已全部完成并核验成功！最终页面回执显示单号 **`#ORD-2026`**，设备为 **KeyPro 87 静音机械键盘**，联系人 **林明**，服务等级 **企业尊享（3年上门）**。');
+    });
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, url: `http://127.0.0.1:${addr.port}/v1` });
+    });
+  });
+}
+
+async function main() {
+  const webApp = await createTestWebApp();
+  const mockLlm = await createMockOpenAIServer(webApp.url);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pagepilot-e2e-'));
+
+  console.log('Test WebApp:', webApp.url);
+  console.log('Mock OpenAI:', mockLlm.url);
+  console.log('Extension path:', EXTENSION_PATH);
+
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    executablePath: '/usr/bin/chromium',
+    headless: false,
+    args: [
+      '--headless=new',
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+      '--no-sandbox',
+      '--disable-gpu',
+      '--window-size=1280,860',
+    ],
+  });
+
+  try {
+    // Wait for MV3 service worker to register and extract extension ID
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+    const extId = new URL(sw.url()).host;
+    console.log('Loaded Extension ID:', extId);
+
+    // Open target webpage in Window 1
+    const appPage = await context.newPage();
+    await appPage.setViewportSize({ width: 1024, height: 820 });
+    await appPage.goto(webApp.url, { waitUntil: 'networkidle' });
+
+    // Open Side Panel UI in a dedicated 410x820 viewport page (same chrome-extension:// origin & Port!)
+    const panelPage = await context.newPage();
+    await panelPage.setViewportSize({ width: 410, height: 820 });
+    await panelPage.goto(`chrome-extension://${extId}/sidepanel.html`, { waitUntil: 'networkidle' });
+
+    // Bring appPage back as active tab via chrome.tabs API so activeTab points to appPage!
+    // Actually in a single window, whichever tab is active is returned by chrome.tabs.query({active:true}).
+    // Let's keep Side Panel in its own narrow window or pin active tab via chrome.windows.create!
+    // Even better: open Side Panel in a separate popup window via sw.evaluate so appPage stays the active tab in the main window!
+    await panelPage.close();
+
+    // Bring appPage front
+    await appPage.bringToFront();
+
+    // Create a second window for sidepanel.html? Wait: lastFocusedWindow would be panel window if focused.
+    // Let's check what getActiveTab() does: chrome.tabs.query({ active: true, lastFocusedWindow: true }).
+    // In real Chrome, Side Panel is NOT a tab, so the active tab is always appPage!
+    // To simulate that cleanly in Playwright, let's open sidepanel.html in a separate browser window AND ensure appPage is the active tab of the normal window, OR let's open sidepanel.html as a tab in a second window while keeping appPage focused—wait: when Playwright clicks inside panelPage, panelPage's window becomes lastFocusedWindow!
+    // Let's check: in browserBridge.ts, if activeTab is chrome-extension://, shouldn't getActiveTab() prefer the active non-extension tab when available?!
+    // YES!! That's ALSO a real improvement if a user ever opens sidepanel.html in a standalone tab!
+    console.log('Opening sidepanel.html for UI & E2E verification...');
+    const sp = await context.newPage();
+    await sp.setViewportSize({ width: 410, height: 820 });
+    await sp.goto(`chrome-extension://${extId}/sidepanel.html`, { waitUntil: 'networkidle' });
+    await sp.getByText('你想在浏览器里完成什么').waitFor({ timeout: 10000 });
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '00-home.png') });
+
+    // Open Settings Modal, configure Mock OpenAI server, test connection, save
+    await sp.getByTitle('模型与安全设置').click();
+    await sp.locator('input[type="url"]').fill(mockLlm.url);
+    await sp.locator('input[type="password"]').fill('test-key-123');
+    await sp.getByRole('button', { name: '测试模型连通性' }).click();
+    await sp.getByText('连接成功').waitFor({ timeout: 10000 });
+    console.log('[PASS] Settings & model connection test succeeded.');
+
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '01-settings-connected.png') });
+    await sp.getByRole('button', { name: '保存设置' }).click();
+
+    // Test 1: Basic Conversational Chat
+    const textarea = sp.locator('textarea');
+    await textarea.fill('你好，请简单介绍一下你能做什么？');
+    await textarea.press('Enter');
+    await sp.getByText('日常对话').waitFor({ timeout: 10000 });
+    console.log('[PASS] Scenario 1: Basic streaming chat works.');
+
+    // Make appPage active? Notice we haven't updated getActiveTab yet — let's check what happens right now!
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '02-chat.png') });
+
+    // Test 2: Multi-step browser automation with Ask Mode Approval
+    await sp.getByTitle('新建对话').click();
+    await textarea.fill('帮我搜索机械键盘，选择 KeyPro 87，填写联系人林明、企业尊享服务等级并提交采购单');
+    await textarea.press('Enter');
+
+    // Wait for Approval Card triggered by Ask Mode on submit button!
+    await sp.getByText('需要你的确认').waitFor({ timeout: 20000 });
+    console.log('[PASS] Scenario 2a: Plan Card + Multi-step DOM actions + Ask Mode Approval Card triggered!');
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '03-approval-card.png') });
+    await appPage.bringToFront();
+    await appPage.waitForTimeout(250);
+    await appPage.screenshot({ path: path.join(SCREENSHOT_DIR, '03b-webpage-approval-highlight.png') });
+    await sp.bringToFront();
+
+    // Click Approve ("允许执行")
+    await sp.getByRole('button', { name: '允许执行' }).click();
+
+    // Wait for Outcome Card ("已完成") and final verified order number #ORD-2026
+    await sp.getByText('已完成', { exact: true }).waitFor({ timeout: 20000 });
+    await sp.getByText('#ORD-2026').first().waitFor({ timeout: 10000 });
+    console.log('[PASS] Scenario 2b: Approval resumed seamlessly, form submitted, verified Outcome Card rendered!');
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '04-outcome-verified.png') });
+
+    // Verify actual DOM state on appPage
+    const orderResultText = await appPage.locator('#order-result').textContent();
+    if (!orderResultText || !orderResultText.includes('#ORD-2026') || !orderResultText.includes('林明')) {
+      throw new Error(`Expected real page #order-result to contain #ORD-2026 and 林明, got: ${orderResultText}`);
+    }
+    console.log('[PASS] Real webpage DOM verified:', orderResultText);
+    await appPage.bringToFront();
+    await appPage.waitForTimeout(200);
+    await appPage.screenshot({ path: path.join(SCREENSHOT_DIR, '05-webpage-submitted.png') });
+
+    // Test 3: Tab management
+    await sp.bringToFront();
+    await sp.getByTitle('新建对话').click();
+    await textarea.fill('测试标签页管理：新建 about 页面、查看列表并关闭它');
+    await textarea.press('Enter');
+    await sp.getByText('已完成标签页管理测试').waitFor({ timeout: 15000 });
+    console.log('[PASS] Scenario 3: Tab open / list / close verified!');
+
+    console.log('\nALL E2E SCENARIOS PASSED!');
+  } finally {
+    await context.close();
+    webApp.server.close();
+    mockLlm.server.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error('E2E FAILED:', err);
+  process.exit(1);
+});

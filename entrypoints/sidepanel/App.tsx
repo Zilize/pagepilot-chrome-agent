@@ -1,0 +1,801 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  Copy,
+  Globe,
+  History,
+  Loader2,
+  Play,
+  Plus,
+  RotateCcw,
+  Settings,
+  Shield,
+  Square,
+  StopCircle,
+} from 'lucide-react';
+import type {
+  ActiveRunState,
+  ActiveTabSummary,
+  ChatSession,
+  ClientPortMessage,
+  ExtensionSettings,
+  ServerPortMessage,
+} from '../../src/types/messages';
+import { DEFAULT_SETTINGS, findPreset } from '../../src/shared/presets';
+import { ApprovalCard } from '../../src/sidepanel/components/ApprovalCard';
+import { HistoryDrawer } from '../../src/sidepanel/components/HistoryDrawer';
+import { OutcomeCard } from '../../src/sidepanel/components/OutcomeCard';
+import { PlanCard } from '../../src/sidepanel/components/PlanCard';
+import { SettingsModal } from '../../src/sidepanel/components/SettingsModal';
+import { StepsTimeline } from '../../src/sidepanel/components/StepsTimeline';
+
+const QUICK_PROMPTS = [
+  {
+    title: '总结当前页面要点',
+    prompt: '请读取当前网页，提炼核心内容与 3~5 条关键要点。',
+  },
+  {
+    title: '页内查找并定位内容',
+    prompt: '帮我在当前页面查找和价格或主要功能相关的内容并滚动定位。',
+  },
+  {
+    title: '整理当前打开的标签页',
+    prompt: '列出我当前打开的所有标签页，按主题分组，并告诉我哪些重复或可以关闭。',
+  },
+  {
+    title: '多步搜索并整理对比',
+    prompt: '在当前网站搜索一个关键词，浏览前两个结果，然后帮我整理成对比清单。',
+  },
+];
+
+function extractHost(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname || url;
+  } catch {
+    return url;
+  }
+}
+
+const MARKDOWN_COMPONENTS = {
+  a: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...props}
+    >
+      {children}
+    </a>
+  ),
+};
+
+export default function App() {
+  const portRef = useRef<chrome.runtime.Port | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const isNearBottomRef = useRef<boolean>(true);
+
+  const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>('');
+  const [runState, setRunState] = useState<ActiveRunState>({
+    sessionId: null,
+    phase: 'idle',
+    currentActionLabel: null,
+    stepCount: 0,
+    maxSteps: DEFAULT_SETTINGS.maxSteps,
+    pendingApproval: null,
+  });
+  const [activeTab, setActiveTab] = useState<ActiveTabSummary>({
+    id: null,
+    title: '正在识别当前标签页…',
+    url: '',
+    injectable: true,
+  });
+
+  const [input, setInput] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 4000);
+  }, []);
+
+  const sendPortMessage = useCallback(
+    (msg: ClientPortMessage) => {
+      if (!portRef.current) {
+        showToast('后台连接尚未就绪，正在尝试重新连接…');
+        return;
+      }
+      try {
+        portRef.current.postMessage(msg);
+      } catch {
+        showToast('与后台通信中断，请重新打开侧边栏或重试。');
+      }
+    },
+    [showToast],
+  );
+
+  useEffect(() => {
+    let disposed = false;
+    let reconnectTimer: number | null = null;
+
+    const connect = () => {
+      if (disposed) return;
+      const port = chrome.runtime.connect({ name: 'pagepilot-sidepanel' });
+      portRef.current = port;
+
+      port.onMessage.addListener((msg: ServerPortMessage) => {
+        switch (msg.type) {
+          case 'STATE_SYNC':
+            setSettings(msg.settings);
+            setSessions(msg.sessions);
+            setActiveSessionId(msg.activeSessionId);
+            setRunState(msg.runState);
+            setActiveTab(msg.activeTab);
+            break;
+
+          case 'SESSION_UPDATED':
+            setSessions((prev) => {
+              const idx = prev.findIndex((s) => s.id === msg.session.id);
+              if (idx === -1) return [msg.session, ...prev];
+              const next = [...prev];
+              next[idx] = msg.session;
+              return next;
+            });
+            break;
+
+          case 'RUN_STATE_UPDATED':
+            setRunState(msg.runState);
+            break;
+
+          case 'ACTIVE_TAB_UPDATED':
+            setActiveTab(msg.activeTab);
+            break;
+
+          case 'SETTINGS_UPDATED':
+            setSettings(msg.settings);
+            break;
+
+          case 'TEST_CONNECTION_RESULT':
+            setTestingConn(false);
+            setTestResult({ ok: msg.ok, message: msg.message });
+            break;
+
+          case 'ERROR_TOAST':
+            showToast(msg.message);
+            break;
+        }
+      });
+
+      port.onDisconnect.addListener(() => {
+        if (portRef.current === port) {
+          portRef.current = null;
+        }
+        if (!disposed) {
+          reconnectTimer = window.setTimeout(connect, 500);
+        }
+      });
+
+      port.postMessage({ type: 'INIT_STATE' } satisfies ClientPortMessage);
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      portRef.current?.disconnect();
+      portRef.current = null;
+    };
+  }, [showToast]);
+
+  // Auto-grow textarea height smoothly (22px ~ 112px)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(112, Math.max(22, el.scrollHeight));
+    el.style.height = `${nextHeight}px`;
+  }, [input]);
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null,
+    [sessions, activeSessionId],
+  );
+
+  const isCurrentSessionRunning =
+    runState.sessionId !== null &&
+    runState.sessionId === activeSession?.id &&
+    runState.phase !== 'idle';
+
+  const otherRunningSession = useMemo(() => {
+    if (!runState.sessionId || runState.phase === 'idle' || runState.sessionId === activeSession?.id) {
+      return null;
+    }
+    return sessions.find((s) => s.id === runState.sessionId) ?? null;
+  }, [runState.sessionId, runState.phase, activeSession?.id, sessions]);
+
+  const currentPreset = findPreset(settings.presetId);
+  const needsConfig = currentPreset.requiresApiKey && !settings.apiKey.trim();
+
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distance < 120;
+    isNearBottomRef.current = near;
+    setShowScrollBottom(!near && el.scrollHeight > el.clientHeight + 160);
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    bottomRef.current?.scrollIntoView({ behavior });
+  }, []);
+
+  useEffect(() => {
+    const lastMsg = activeSession?.messages[activeSession.messages.length - 1];
+    if (
+      isNearBottomRef.current ||
+      Boolean(runState.pendingApproval) ||
+      Boolean(lastMsg?.outcome)
+    ) {
+      bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [activeSession?.messages, runState.pendingApproval]);
+
+  // Reset scroll lock when switching sessions
+  useEffect(() => {
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [activeSessionId]);
+
+  const handleCopyMessage = useCallback(async (msgId: string, text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msgId);
+      window.setTimeout(() => {
+        setCopiedMsgId((cur) => (cur === msgId ? null : cur));
+      }, 1800);
+    } catch {
+      showToast('复制失败，请手动选中文本复制。');
+    }
+  }, [showToast]);
+
+  const handleSubmit = (overridePrompt?: string) => {
+    const text = (overridePrompt ?? input).trim();
+    if (!text || !activeSession) return;
+
+    if (needsConfig) {
+      setSettingsOpen(true);
+      showToast('请先在设置中填写 API Key 后再开始对话。');
+      return;
+    }
+
+    if (isCurrentSessionRunning && runState.phase === 'running') {
+      sendPortMessage({
+        type: 'STEER_RUN',
+        sessionId: activeSession.id,
+        message: text,
+      });
+      setInput('');
+      return;
+    }
+
+    if (runState.phase !== 'idle') {
+      showToast('当前有任务正在执行或等待确认，请先完成当前步骤或点击停止。');
+      return;
+    }
+
+    isNearBottomRef.current = true;
+    sendPortMessage({
+      type: 'SEND_PROMPT',
+      sessionId: activeSession.id,
+      prompt: text,
+    });
+    if (!overridePrompt) setInput('');
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
+  const toggleApprovalModeQuick = () => {
+    const next: ExtensionSettings = {
+      ...settings,
+      approvalMode: settings.approvalMode === 'ask' ? 'auto' : 'ask',
+    };
+    sendPortMessage({ type: 'SAVE_SETTINGS', settings: next });
+  };
+
+  return (
+    <div className="h-screen w-full flex flex-col bg-[#F8F8F7] text-[#18181B] overflow-hidden">
+      {/* Minimal Flat Header */}
+      <header className="shrink-0 bg-[#F8F8F7] border-b border-[#EAEAE6] px-3.5 pt-2.5 pb-2 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="h-6 w-6 rounded-md bg-[#18181B] flex items-center justify-center shrink-0">
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                className="h-3.5 w-3.5"
+                aria-hidden="true"
+              >
+                <path d="M13.5 2.5L2.5 7.2L7.4 8.6L13.5 2.5Z" fill="#FAFAFA" />
+                <path d="M13.5 2.5L7.4 8.6L8.8 13.5L13.5 2.5Z" fill="#B4B4BA" />
+              </svg>
+            </div>
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#18181B]">
+                PagePilot
+              </span>
+              <span className="text-[11px] text-[#8E8E93] truncate max-w-[125px]">
+                {settings.model || '未配置'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => sendPortMessage({ type: 'CREATE_SESSION' })}
+              title="新建对话"
+              className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              title="历史会话"
+              className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
+            >
+              <History className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTestResult(null);
+                setSettingsOpen(true);
+              }}
+              title="模型与安全设置"
+              className={`rounded-lg p-1.5 transition-colors cursor-pointer ${
+                needsConfig
+                  ? 'bg-[#18181B] text-white hover:bg-[#2E2E32]'
+                  : 'text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B]'
+              }`}
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Slim Integrated Tab Context Strip */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={() => sendPortMessage({ type: 'REFRESH_ACTIVE_TAB' })}
+            className="flex items-center gap-1.5 min-w-0 text-left rounded-md py-0.5 pr-1 hover:text-[#18181B] transition-colors cursor-pointer"
+            title={`${activeTab.url || activeTab.title}\n点击刷新当前标签页状态`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                activeTab.injectable ? 'bg-[#18181B]' : 'bg-[#A1A1AA]'
+              }`}
+            />
+            <Globe className="h-3 w-3 text-[#8E8E93] shrink-0" />
+            <span className="text-[11.5px] text-[#71717A] truncate">
+              {activeTab.title || extractHost(activeTab.url) || '未检测网页'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleApprovalModeQuick}
+            title="点击切换敏感操作确认模式（Ask / Auto）"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#52525B] hover:bg-[#ECECE8] hover:text-[#18181B] shrink-0 transition-colors cursor-pointer"
+          >
+            <Shield className="h-3 w-3 text-[#71717A]" />
+            {settings.approvalMode === 'ask' ? 'Ask' : 'Auto'}
+          </button>
+        </div>
+
+        {!activeTab.injectable && activeTab.restrictedReason && (
+          <div className="rounded-lg bg-[#EFEFEC] px-2.5 py-1.5 text-[11px] text-[#52525B] leading-snug">
+            {activeTab.restrictedReason}（仍可进行普通对话）
+          </div>
+        )}
+
+        {otherRunningSession && (
+          <button
+            type="button"
+            onClick={() =>
+              sendPortMessage({ type: 'SELECT_SESSION', sessionId: otherRunningSession.id })
+            }
+            className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#18181B] px-2.5 py-1.5 text-[11px] text-[#FAFAFA] hover:bg-[#2E2E32] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+              <span className="truncate">
+                会话「{otherRunningSession.title}」正在运行
+              </span>
+            </span>
+            <span className="shrink-0 text-[#D4D4D8]">查看 →</span>
+          </button>
+        )}
+      </header>
+
+      {/* Quiet Dark Toast */}
+      {toast && (
+        <div className="mx-3.5 mt-2 rounded-xl bg-[#18181B] px-3 py-2 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-2">
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-[#A1A1AA] hover:text-white text-[11px] cursor-pointer"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+
+      {/* Main Editorial Conversation & Agent Stream */}
+      <main
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="relative flex-1 overflow-y-auto px-3.5 py-4 space-y-5"
+      >
+        {!activeSession || activeSession.messages.length === 0 ? (
+          <div className="pt-8 space-y-6">
+            {needsConfig && (
+              <div className="rounded-xl border border-[#DCDCD7] bg-white p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-semibold text-[#18181B]">
+                    配置模型以开始使用
+                  </div>
+                  <p className="text-[11.5px] text-[#71717A] mt-0.5 leading-snug">
+                    支持 OpenAI 兼容接口、Anthropic、Gemini 与本地 Ollama
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTestResult(null);
+                    setSettingsOpen(true);
+                  }}
+                  className="shrink-0 rounded-lg bg-[#18181B] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2E2E32] transition-colors cursor-pointer"
+                >
+                  前往设置
+                </button>
+              </div>
+            )}
+
+            <div className="px-0.5 space-y-1.5">
+              <h1 className="text-[18px] font-semibold tracking-[-0.025em] text-[#18181B] leading-snug">
+                你想在浏览器里完成什么？
+              </h1>
+              <p className="text-[12.5px] text-[#71717A] leading-relaxed">
+                直接对话问答，或交给我一个多步网页任务。我会先列出计划、实时呈现每一步操作，并在结束后核验真实结果。
+              </p>
+            </div>
+
+            <div className="divide-y divide-[#EAEAE6] border-y border-[#EAEAE6]">
+              {QUICK_PROMPTS.map((item) => (
+                <button
+                  key={item.title}
+                  type="button"
+                  onClick={() => handleSubmit(item.prompt)}
+                  className="group w-full flex items-center justify-between gap-3 py-3 px-1 text-left hover:bg-[#F2F2EF]/80 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[#18181B]">{item.title}</div>
+                    <div className="text-[11.5px] text-[#8E8E93] mt-0.5 truncate">
+                      {item.prompt}
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA] group-hover:text-[#18181B] transition-colors" />
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          activeSession.messages.map((msg, idx) => {
+            const isLastAssistant =
+              msg.role === 'assistant' && idx === activeSession.messages.length - 1;
+            const prevUserMsg =
+              msg.role === 'assistant' && idx > 0 && activeSession.messages[idx - 1]?.role === 'user'
+                ? activeSession.messages[idx - 1]
+                : null;
+
+            if (msg.role === 'user') {
+              return (
+                <div key={msg.id} className="flex justify-end">
+                  <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#ECECE8] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#18181B] whitespace-pre-wrap break-words">
+                    {msg.content}
+                  </div>
+                </div>
+              );
+            }
+
+            const canContinue =
+              isLastAssistant &&
+              !msg.isStreaming &&
+              runState.phase === 'idle' &&
+              (msg.stoppedManually || msg.outcome?.status === 'partial');
+            const canRetry =
+              isLastAssistant &&
+              !msg.isStreaming &&
+              runState.phase === 'idle' &&
+              Boolean(msg.error) &&
+              Boolean(prevUserMsg?.content);
+
+            return (
+              <div key={msg.id} className="group space-y-3">
+                {/* 1. Plan Card ("准备做什么") */}
+                {msg.plan && (
+                  <PlanCard
+                    plan={msg.plan}
+                    isActive={Boolean(msg.isStreaming && isCurrentSessionRunning)}
+                  />
+                )}
+
+                {/* 2. Live Browser Tool Steps ("正在做什么") */}
+                {msg.steps && msg.steps.length > 0 && (
+                  <StepsTimeline steps={msg.steps} isStreaming={msg.isStreaming} />
+                )}
+
+                {/* Mid-run steering notes */}
+                {msg.steeringNotes && msg.steeringNotes.length > 0 && (
+                  <div className="space-y-1">
+                    {msg.steeringNotes.map((note, nIdx) => (
+                      <div
+                        key={nIdx}
+                        className="rounded-lg bg-[#EFEFEC] border border-[#E2E2DE] px-3 py-1.5 text-[11.5px] text-[#3F3F46]"
+                      >
+                        <span className="font-medium text-[#18181B]">已追加指令：</span>
+                        {note}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 3. Pending Sensitive Action Approval */}
+                {isLastAssistant &&
+                  runState.sessionId === activeSession.id &&
+                  runState.phase === 'awaiting_approval' &&
+                  runState.pendingApproval && (
+                    <ApprovalCard
+                      approval={runState.pendingApproval}
+                      onDecision={(decision) =>
+                        sendPortMessage({
+                          type: 'RESOLVE_APPROVAL',
+                          sessionId: activeSession.id,
+                          approvalId: runState.pendingApproval!.approvalId,
+                          decision,
+                        })
+                      }
+                    />
+                  )}
+
+                {/* 4. Final Verified Outcome Verdict ("最终是否成功") */}
+                {msg.outcome && <OutcomeCard outcome={msg.outcome} />}
+
+                {/* 5. Borderless Editorial Markdown Content */}
+                {(msg.content || (msg.isStreaming && !msg.steps?.length)) && (
+                  <div className="px-0.5">
+                    {msg.content ? (
+                      <div className="pp-markdown">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={MARKDOWN_COMPONENTS}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-2 text-[12px] text-[#71717A]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B]" />
+                        正在思考…
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Manual Stop Notice */}
+                {msg.stoppedManually && (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#EFEFEC] px-2.5 py-1.5 text-[11.5px] text-[#52525B]">
+                    <StopCircle className="h-3.5 w-3.5 text-[#71717A]" />
+                    任务已手动停止，你可以继续补充说明或接管页面。
+                  </div>
+                )}
+
+                {/* Error Banner */}
+                {msg.error && (
+                  <div className="rounded-xl border border-[#B42318]/25 bg-[#FAF2F2] px-3 py-2.5 text-[12px] text-[#B42318] flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <div className="min-w-0 break-words">
+                      <div className="font-semibold">执行中断</div>
+                      <p className="mt-0.5 text-[11.5px] leading-relaxed">{msg.error}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Subtle Footer Actions: Copy / Continue / Retry */}
+                {!msg.isStreaming && (msg.content || canContinue || canRetry) && (
+                  <div
+                    className={`flex items-center gap-1.5 pt-0.5 transition-opacity ${
+                      canContinue || canRetry || copiedMsgId === msg.id
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100'
+                    }`}
+                  >
+                    {msg.content && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyMessage(msg.id, msg.content)}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[#8E8E93] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
+                      >
+                        {copiedMsgId === msg.id ? (
+                          <>
+                            <Check className="h-3 w-3 text-[#18181B]" />
+                            <span className="text-[#18181B]">已复制</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span>复制</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {canContinue && (
+                      <button
+                        type="button"
+                        onClick={() => handleSubmit('请基于当前页面最新状态继续完成剩余步骤。')}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+                      >
+                        <Play className="h-2.5 w-2.5 fill-current" />
+                        继续执行
+                      </button>
+                    )}
+
+                    {canRetry && prevUserMsg && (
+                      <button
+                        type="button"
+                        onClick={() => handleSubmit(prevUserMsg.content)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        重试
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+        <div ref={bottomRef} />
+      </main>
+
+      {/* Minimal Floating Composer Footer */}
+      <footer className="relative shrink-0 bg-[#F8F8F7] px-3.5 pt-1.5 pb-3 space-y-2">
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={() => scrollToBottom('smooth')}
+            title="回到底部"
+            className="absolute -top-9 right-4 h-7 w-7 rounded-full border border-[#DCDCD7] bg-white/95 text-[#18181B] shadow-[0_2px_8px_rgba(0,0,0,0.08)] flex items-center justify-center hover:bg-[#18181B] hover:text-white hover:border-[#18181B] transition-colors cursor-pointer"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {isCurrentSessionRunning && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#E7E7E3] px-3 py-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              {runState.phase === 'awaiting_approval' ? (
+                <Shield className="h-3.5 w-3.5 text-[#18181B] shrink-0" />
+              ) : (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B] shrink-0" />
+              )}
+              <span className="text-[11.5px] font-medium text-[#3F3F46] truncate">
+                {runState.stepCount > 0 ? `第 ${runState.stepCount}/${runState.maxSteps} 步 · ` : ''}
+                {runState.currentActionLabel || '执行中…'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                activeSession &&
+                sendPortMessage({ type: 'STOP_RUN', sessionId: activeSession.id })
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-[#F8F8F7] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#18181B] hover:text-white hover:border-[#18181B] shrink-0 transition-colors cursor-pointer"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              停止
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2 rounded-2xl border border-[#DFDFDB] bg-white px-3 py-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] focus-within:border-[#18181B] transition-colors">
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isCurrentSessionRunning && runState.phase === 'running'
+                ? '运行中，输入内容可随时追加纠偏…'
+                : '给 PagePilot 发送消息或任务…'
+            }
+            className="flex-1 resize-none bg-transparent text-[13px] text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none max-h-28 leading-relaxed"
+            style={{ minHeight: '22px' }}
+          />
+          <button
+            type="button"
+            disabled={!input.trim() || runState.phase === 'awaiting_approval'}
+            onClick={() => handleSubmit()}
+            title={
+              isCurrentSessionRunning && runState.phase === 'running'
+                ? '发送纠偏指令'
+                : '发送（Enter）'
+            }
+            className="h-7 w-7 rounded-full bg-[#18181B] text-white flex items-center justify-center hover:bg-[#2E2E32] disabled:bg-[#E7E7E3] disabled:text-[#A1A1AA] transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
+          </button>
+        </div>
+      </footer>
+
+      {/* Modals & Drawers */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        testResult={testResult}
+        testing={testingConn}
+        onClose={() => setSettingsOpen(false)}
+        onSave={(next) => sendPortMessage({ type: 'SAVE_SETTINGS', settings: next })}
+        onTest={(draft) => {
+          setTestingConn(true);
+          setTestResult(null);
+          sendPortMessage({ type: 'TEST_CONNECTION', settings: draft });
+        }}
+      />
+
+      <HistoryDrawer
+        open={historyOpen}
+        sessions={sessions}
+        activeSessionId={activeSession?.id ?? ''}
+        onClose={() => setHistoryOpen(false)}
+        onSelect={(id) => sendPortMessage({ type: 'SELECT_SESSION', sessionId: id })}
+        onCreate={() => sendPortMessage({ type: 'CREATE_SESSION' })}
+        onDelete={(id) => sendPortMessage({ type: 'DELETE_SESSION', sessionId: id })}
+      />
+    </div>
+  );
+}
