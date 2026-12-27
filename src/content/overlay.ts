@@ -119,25 +119,19 @@ export class PageOverlay {
       .pp-frame.mode-running {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(37, 99, 235, 0.34) 0%, rgba(59, 130, 246, 0.14) 22px, rgba(59, 130, 246, 0) 64px),
-          linear-gradient(to top, rgba(37, 99, 235, 0.34) 0%, rgba(59, 130, 246, 0.14) 22px, rgba(59, 130, 246, 0) 64px),
-          linear-gradient(to right, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.12) 20px, rgba(59, 130, 246, 0) 60px),
-          linear-gradient(to left, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.12) 20px, rgba(59, 130, 246, 0) 60px);
-        box-shadow:
-          inset 0 0 0 2.5px rgba(59, 130, 246, 0.85),
-          inset 0 0 26px rgba(37, 99, 235, 0.24);
+          linear-gradient(to bottom, rgba(37, 99, 235, 0.36) 0%, rgba(59, 130, 246, 0.17) 14px, rgba(59, 130, 246, 0.05) 36px, rgba(59, 130, 246, 0) 68px),
+          linear-gradient(to top, rgba(37, 99, 235, 0.36) 0%, rgba(59, 130, 246, 0.17) 14px, rgba(59, 130, 246, 0.05) 36px, rgba(59, 130, 246, 0) 68px),
+          linear-gradient(to right, rgba(37, 99, 235, 0.32) 0%, rgba(59, 130, 246, 0.15) 14px, rgba(59, 130, 246, 0.04) 34px, rgba(59, 130, 246, 0) 64px),
+          linear-gradient(to left, rgba(37, 99, 235, 0.32) 0%, rgba(59, 130, 246, 0.15) 14px, rgba(59, 130, 246, 0.04) 34px, rgba(59, 130, 246, 0) 64px);
         animation: pp-frame-breathe 2.8s ease-in-out infinite;
       }
       .pp-frame.mode-approval {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(217, 119, 6, 0.38) 0%, rgba(245, 158, 11, 0.16) 22px, rgba(245, 158, 11, 0) 64px),
-          linear-gradient(to top, rgba(217, 119, 6, 0.38) 0%, rgba(245, 158, 11, 0.16) 22px, rgba(245, 158, 11, 0) 64px),
-          linear-gradient(to right, rgba(217, 119, 6, 0.34) 0%, rgba(245, 158, 11, 0.14) 20px, rgba(245, 158, 11, 0) 60px),
-          linear-gradient(to left, rgba(217, 119, 6, 0.34) 0%, rgba(245, 158, 11, 0.14) 20px, rgba(245, 158, 11, 0) 60px);
-        box-shadow:
-          inset 0 0 0 2.5px rgba(245, 158, 11, 0.90),
-          inset 0 0 28px rgba(217, 119, 6, 0.26);
+          linear-gradient(to bottom, rgba(217, 119, 6, 0.40) 0%, rgba(245, 158, 11, 0.19) 14px, rgba(245, 158, 11, 0.06) 36px, rgba(245, 158, 11, 0) 68px),
+          linear-gradient(to top, rgba(217, 119, 6, 0.40) 0%, rgba(245, 158, 11, 0.19) 14px, rgba(245, 158, 11, 0.06) 36px, rgba(245, 158, 11, 0) 68px),
+          linear-gradient(to right, rgba(217, 119, 6, 0.36) 0%, rgba(245, 158, 11, 0.17) 14px, rgba(245, 158, 11, 0.05) 34px, rgba(245, 158, 11, 0) 64px),
+          linear-gradient(to left, rgba(217, 119, 6, 0.36) 0%, rgba(245, 158, 11, 0.17) 14px, rgba(245, 158, 11, 0.05) 34px, rgba(245, 158, 11, 0) 64px);
         animation: pp-frame-approval-breathe 2.2s ease-in-out infinite;
       }
       @keyframes pp-frame-breathe {
