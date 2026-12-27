@@ -123,7 +123,7 @@ export const StepsTimeline: React.FC<StepsTimelineProps> = ({ steps, isStreaming
                     >
                       {step.label}
                     </span>
-                    {step.summary && (
+                    {step.summary && step.summary !== step.label && (
                       <span className="text-[11px] text-[#8E8E93] truncate">
                         {step.summary}
                       </span>

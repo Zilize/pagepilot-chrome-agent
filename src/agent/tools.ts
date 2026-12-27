@@ -49,7 +49,13 @@ export function describeToolCall(
     const el = snapshot.interactiveElements.find((e) => e.id === id);
     if (!el) return '';
     const name = el.text || el.ariaLabel || el.placeholder || el.name || el.tag;
-    return name ? `「${name.slice(0, 28)}」` : '';
+    return name ? `「${name.slice(0, 20)}」` : '';
+  };
+  const shortReason = (reason: unknown) => {
+    if (typeof reason !== 'string') return '';
+    const clean = reason.trim();
+    if (!clean) return '';
+    return clean.length > 22 ? `${clean.slice(0, 22)}…` : clean;
   };
 
   switch (toolName) {
@@ -75,36 +81,42 @@ export function describeToolCall(
     case 'get_page_state':
       return {
         label: '读取当前页面',
-        summary: input.tabId ? `读取标签页 #${input.tabId} 的语义结构与可交互元素` : '读取当前活动标签页的语义结构与可交互元素',
+        summary: input.tabId ? `标签页 #${input.tabId}` : '当前活动页',
       };
     case 'capture_screenshot':
       return {
         label: '截取页面视口',
-        summary: '获取当前可见区域截图用于视觉辅助判断',
+        summary: '捕获当前可见画面',
       };
     case 'find_in_page':
       return {
         label: '页内查找',
-        summary: `查找文本「${String(input.query ?? '')}」`,
+        summary: `查找「${String(input.query ?? '').slice(0, 20)}」`,
       };
-    case 'click_element':
+    case 'click_element': {
+      const elName = findElText(input.elementId);
+      const reason = shortReason(input.reason);
       return {
         label: '点击元素',
-        summary: `点击 [${String(input.elementId ?? '?')}]${findElText(input.elementId)}${input.reason ? ` · ${String(input.reason)}` : ''}`,
-      };
-    case 'type_text': {
-      const txt = String(input.text ?? '');
-      const preview = txt.length > 26 ? `${txt.slice(0, 26)}…` : txt;
-      return {
-        label: '填写文本',
-        summary: `向 [${String(input.elementId ?? '?')}]${findElText(input.elementId)} 输入「${preview}」${input.pressEnter ? ' 并回车' : ''}`,
+        summary: elName ? `点击${elName}` : reason || `点击元素 #${String(input.elementId ?? '?')}`,
       };
     }
-    case 'select_option':
+    case 'type_text': {
+      const txt = String(input.text ?? '');
+      const preview = txt.length > 20 ? `${txt.slice(0, 20)}…` : txt;
+      const elName = findElText(input.elementId);
+      return {
+        label: '填写文本',
+        summary: `${elName ? `在${elName}` : ''}输入「${preview}」${input.pressEnter ? '并回车' : ''}`,
+      };
+    }
+    case 'select_option': {
+      const elName = findElText(input.elementId);
       return {
         label: '选择下拉项',
-        summary: `在 [${String(input.elementId ?? '?')}]${findElText(input.elementId)} 选择「${String(input.valueOrLabel ?? '')}」`,
+        summary: `${elName ? `在${elName}` : ''}选择「${String(input.valueOrLabel ?? '').slice(0, 20)}」`,
       };
+    }
     case 'scroll_page': {
       const dirMap: Record<string, string> = {
         down: '向下滚动',
@@ -142,7 +154,7 @@ export function describeToolCall(
     case 'go_forward':
       return { label: '前进', summary: '前进到下一页' };
     case 'list_tabs':
-      return { label: '查看标签页', summary: '获取浏览器所有已打开的标签页列表' };
+      return { label: '查看标签页', summary: '获取已打开标签页' };
     case 'open_tab':
       return { label: '新建标签页', summary: `新建并打开 ${String(input.url ?? '空白页')}` };
     case 'switch_tab':
@@ -204,18 +216,18 @@ export function createBrowserTools(
   const tools: ToolSet = {
     update_plan: tool({
       description:
-        '声明或更新当前多步浏览器任务的行动计划。在开始多步操作前应先调用此工具让用户知道你准备做什么，并在推进步骤时更新状态。普通闲聊无需调用。',
+        '声明或更新多步浏览器任务的行动计划（建议 2~5 步，极简人话，不出现工具名或 elementId）。普通对话与单步问答无需调用。',
       inputSchema: z.object({
-        goal: z.string().describe('任务总目标（简短清晰）'),
+        goal: z.string().describe('一句话任务目标（≤ 18 字，去客套，如「筛选键盘并提交采购单」）'),
         steps: z
           .array(
             z.object({
               id: z.string().describe('步骤唯一 ID，例如 s1, s2'),
-              title: z.string().describe('步骤简短描述'),
+              title: z.string().describe('极简步骤名（≤ 14 字，动宾短语，不出现技术术语）'),
               status: z
                 .enum(['pending', 'in_progress', 'done', 'failed', 'skipped'])
                 .describe('步骤当前状态'),
-              note: z.string().optional().describe('可选备注或阶段性发现'),
+              note: z.string().optional().describe('默认省略；仅在遇阻或关键结果时用 ≤ 12 字短语补充'),
             }),
           )
           .min(1)
@@ -234,20 +246,20 @@ export function createBrowserTools(
 
     report_outcome: tool({
       description:
-        '在多步浏览器任务结束前，基于最终观察到的真实页面或标签页状态，汇报任务最终是否成功及核验依据。',
+        '在多步浏览器任务结束前，基于最终观察到的真实页面或标签页状态汇报简洁结论与核验依据。卡片内容需简短说人话，调用后无需在正文重复复述卡片内容。',
       inputSchema: z.object({
         status: z
           .enum(['success', 'partial', 'failed'])
           .describe('最终结果状态：success 完全成功 / partial 部分完成 / failed 未能完成'),
-        summary: z.string().describe('面向用户的简洁结果结论'),
+        summary: z.string().describe('一句话结果结论（≤ 35 字，直说结果，禁止客套）'),
         verification: z
           .string()
-          .describe('你在最后一次页面或标签页观察中看到的具体验证依据（切勿编造）'),
+          .describe('一句话客观页面验证依据（≤ 45 字，用人话描述看到的页面变化，禁止暴露 elementId/DOM/工具名）'),
         highlights: z
           .array(z.string())
           .max(6)
           .default([])
-          .describe('关键产出、已完成动作或失败原因要点列表'),
+          .describe('最多 3 条关键产出、核心数据或卡点（每条 ≤ 25 字）；纯动作任务可传 []，禁止复述点击/滚动等过程步骤'),
       }),
       execute: async (input) => {
         const verdict: OutcomeVerdict = {
@@ -301,11 +313,12 @@ export function createBrowserTools(
         '点击当前页面上指定 elementId 的可交互元素（按钮、链接、复选框、标签、菜单项等）。elementId 必须来自最近一次 get_page_state 的结果。',
       inputSchema: z.object({
         elementId: z.number().int().positive().describe('目标元素的数字编号'),
-        reason: z.string().optional().describe('向用户说明为何点击此元素（如「点击搜索按钮」）'),
+        reason: z.string().optional().describe('可选，≤ 10 字极简人话短语（如「点击搜索」「提交表单」）'),
       }),
       execute: async ({ elementId, reason }) =>
         runExclusive(async () => {
-          await callbacks.onOverlayStatus(reason || `正在点击元素 [${elementId}]…`);
+          const shortStatus = reason?.trim().slice(0, 18);
+          await callbacks.onOverlayStatus(shortStatus || '正在点击页面元素…');
           const res = await bridge.performPageAction({
             type: 'CLICK_ELEMENT',
             elementId,
@@ -334,11 +347,12 @@ export function createBrowserTools(
           .optional()
           .default(false)
           .describe('输入完成后是否按 Enter 键提交/搜索，默认 false'),
-        reason: z.string().optional().describe('简短说明输入目的'),
+        reason: z.string().optional().describe('可选，≤ 10 字极简人话短语（如「填写联系人」）'),
       }),
       execute: async ({ elementId, text, clearFirst, pressEnter, reason }) =>
         runExclusive(async () => {
-          await callbacks.onOverlayStatus(reason || `正在向 [${elementId}] 输入文本…`);
+          const shortStatus = reason?.trim().slice(0, 18);
+          await callbacks.onOverlayStatus(shortStatus || '正在填写文本…');
           const res = await bridge.performPageAction({
             type: 'TYPE_TEXT',
             elementId,
@@ -363,11 +377,12 @@ export function createBrowserTools(
       inputSchema: z.object({
         elementId: z.number().int().positive().describe('下拉框元素的数字编号'),
         valueOrLabel: z.string().min(1).describe('要选择的选项 value 或可见文本'),
-        reason: z.string().optional().describe('简短说明选择目的'),
+        reason: z.string().optional().describe('可选，≤ 10 字极简人话短语（如「选择服务等级」）'),
       }),
       execute: async ({ elementId, valueOrLabel, reason }) =>
         runExclusive(async () => {
-          await callbacks.onOverlayStatus(reason || `正在选择下拉选项「${valueOrLabel}」…`);
+          const shortStatus = reason?.trim().slice(0, 18);
+          await callbacks.onOverlayStatus(shortStatus || `正在选择「${valueOrLabel.slice(0, 12)}」…`);
           return bridge.performPageAction({
             type: 'SELECT_OPTION',
             elementId,
@@ -528,7 +543,7 @@ export function createBrowserTools(
       description:
         '截取当前浏览器活动标签页的可见区域截图（JPEG），用于识别纯图标按钮或复杂视觉布局。仅在 DOM 文本信息不足时使用。',
       inputSchema: z.object({
-        reason: z.string().optional().describe('为何需要截图'),
+        reason: z.string().optional().describe('可选，≤ 10 字简述截图原因'),
       }),
       execute: async () =>
         runExclusive(async () => {

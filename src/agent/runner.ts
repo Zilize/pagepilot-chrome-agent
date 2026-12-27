@@ -15,6 +15,7 @@ import { assessToolCallRisk } from '../shared/safety';
 import type { BrowserBridge } from './browserBridge';
 import { compactAgentMessages, repairInterruptedModelMessages } from './contextManager';
 import { createLanguageModel } from './llm';
+import { AgentStreamTextTracker } from './responseFormatter';
 import { buildSystemPrompt } from './systemPrompt';
 import { createBrowserTools, describeToolCall, summarizeToolOutput } from './tools';
 
@@ -35,6 +36,7 @@ interface ActiveExecutionContext {
   pendingApproval: PendingApproval | null;
   takeoverRequested: boolean;
   takeoverReason: string | null;
+  textTracker: AgentStreamTextTracker;
 }
 
 function makeId(prefix: string): string {
@@ -144,6 +146,7 @@ export class AgentRunner {
       pendingApproval: null,
       takeoverRequested: false,
       takeoverReason: null,
+      textTracker: new AgentStreamTextTracker(),
     };
 
     this.emitRunState({
@@ -337,6 +340,7 @@ export class AgentRunner {
       exec.session.modelMessages = repairInterruptedModelMessages(exec.session.modelMessages);
       exec.assistantMsg.isStreaming = false;
       exec.assistantMsg.stoppedManually = true;
+      exec.assistantMsg.content = exec.textTracker.finalize(exec.assistantMsg.outcome);
       this.emitSession(exec.session);
       await this.finishIdle();
     }
@@ -386,7 +390,8 @@ export class AgentRunner {
           ? note || 'User approved this action.'
           : decision === 'takeover'
             ? `User manually completed this step in the browser${note ? ` (${note})` : ''}. Previous elementId numbers are invalidated. Do NOT repeat this action; call get_page_state first to observe the updated page and continue.`
-            : note || 'User denied this sensitive action. Do not retry it; explain or ask what to do next.',
+            : note ||
+              'User denied this sensitive action. Do not retry it; briefly acknowledge and ask what to do next in 1-2 sentences.',
     };
 
     exec.session.modelMessages.push({
@@ -502,6 +507,7 @@ export class AgentRunner {
 
         switch (part.type) {
           case 'start-step': {
+            exec.textTracker.startStep();
             exec.stepsUsed += 1;
             const stepLabel =
               exec.stepsUsed === 1 ? '正在分析请求…' : `正在执行第 ${exec.stepsUsed} 步…`;
@@ -514,12 +520,17 @@ export class AgentRunner {
           }
 
           case 'text-delta': {
-            assistantMsg.content += part.text;
-            throttledEmitSession();
+            const nextContent = exec.textTracker.onTextDelta(part.text);
+            if (nextContent !== assistantMsg.content) {
+              assistantMsg.content = nextContent;
+              throttledEmitSession();
+            }
             break;
           }
 
           case 'tool-call': {
+            exec.textTracker.onToolCall(part.toolName);
+            assistantMsg.content = exec.textTracker.getDisplayContent();
             const input = (part.input ?? {}) as Record<string, unknown>;
             const { label, summary } = describeToolCall(
               part.toolName,
@@ -679,6 +690,7 @@ export class AgentRunner {
       }
 
       if (abortController.signal.aborted) {
+        assistantMsg.content = exec.textTracker.finalize(assistantMsg.outcome);
         assistantMsg.isStreaming = false;
         assistantMsg.stoppedManually = true;
         this.emitSession(session);
@@ -687,6 +699,7 @@ export class AgentRunner {
       }
 
       if (pendingApprovalFromStream || stoppedBy === 'approval') {
+        assistantMsg.content = exec.textTracker.getDisplayContent();
         exec.pendingApproval = pendingApprovalFromStream;
         exec.abortController = null;
         exec.steering = null;
@@ -715,6 +728,7 @@ export class AgentRunner {
         return;
       }
 
+      assistantMsg.content = exec.textTracker.finalize(assistantMsg.outcome);
       assistantMsg.isStreaming = false;
       this.emitSession(session);
       await this.finishIdle();
@@ -743,10 +757,12 @@ export class AgentRunner {
       }
 
       if (abortController.signal.aborted) {
+        assistantMsg.content = exec.textTracker.finalize(assistantMsg.outcome);
         assistantMsg.isStreaming = false;
         assistantMsg.stoppedManually = true;
       } else {
         const message = err instanceof Error ? err.message : String(err);
+        assistantMsg.content = exec.textTracker.finalize(assistantMsg.outcome);
         assistantMsg.isStreaming = false;
         assistantMsg.error = message;
       }

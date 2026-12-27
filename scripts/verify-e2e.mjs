@@ -4,7 +4,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 
-const EXTENSION_PATH = path.resolve('..', 'chrome-browser-agent', '.output', 'chrome-mv3');
+const LOCAL_EXTENSION_PATH = path.resolve('.output', 'chrome-mv3');
+const EXTENSION_PATH = fs.existsSync(LOCAL_EXTENSION_PATH)
+  ? LOCAL_EXTENSION_PATH
+  : path.resolve('..', 'chrome-browser-agent', '.output', 'chrome-mv3');
 const SCREENSHOT_DIR = path.resolve('.e2e-artifacts');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
@@ -160,13 +163,19 @@ function createMockOpenAIServer(appUrl) {
     res.end();
   }
 
-  function sendSSEToolCalls(res, toolCalls) {
+  function sendSSEToolCalls(res, toolCalls, preambleText = '') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*',
     });
     const id = 'chatcmpl-' + Date.now();
+    if (preambleText) {
+      res.write(`data: ${JSON.stringify({
+        id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+        choices: [{ index: 0, delta: { role: 'assistant', content: preambleText }, finish_reason: null }],
+      })}\n\n`);
+    }
     toolCalls.forEach((tc, index) => {
       res.write(`data: ${JSON.stringify({
         id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
@@ -340,7 +349,12 @@ function createMockOpenAIServer(appUrl) {
         return;
       }
       if (taskStep === 2) {
-        sendSSEToolCalls(res, [{ id: 'c_read_1', name: 'get_page_state', args: {} }]);
+        // Simulate DeepSeek-style leaked <think> and pre-tool chatter to verify runtime suppression
+        sendSSEToolCalls(
+          res,
+          [{ id: 'c_read_1', name: 'get_page_state', args: {} }],
+          '<think>检查DOM与elementId</think>好的，我先为您读取当前页面结构。',
+        );
         return;
       }
       if (taskStep === 3) {
@@ -602,6 +616,15 @@ async function main() {
     // Wait for Outcome Card ("已完成") and final verified order number #ORD-2026
     await sp.getByText('已完成', { exact: true }).waitFor({ timeout: 20000 });
     await sp.getByText('#ORD-2026').first().waitFor({ timeout: 10000 });
+    const spFinalText = await sp.locator('main').innerText();
+    if (
+      spFinalText.includes('检查DOM与elementId') ||
+      spFinalText.includes('<think>') ||
+      spFinalText.includes('好的，我先为您读取当前页面结构')
+    ) {
+      throw new Error(`Expected leaked <think> and pre-tool chatter to be stripped, got: ${spFinalText}`);
+    }
+    console.log('[PASS] Scenario 2b-check: Leaked <think> blocks and pre-tool chatter cleanly suppressed!');
     console.log('[PASS] Scenario 2b: Approval resumed seamlessly, form submitted, verified Outcome Card rendered!');
     await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '04-outcome-verified.png') });
 
