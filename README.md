@@ -13,6 +13,7 @@ PagePilot 是一个运行在 Chrome Manifest V3 Side Panel 中的自然语言浏
   - **最终是否成功**：基于最后一次真实页面状态输出结构化结果核验卡片（`已完成` / `部分完成` / `未能完成` + 核验依据）。
 - **Ask / Auto 安全确认策略**：默认 Ask 模式，在执行表单提交、发送、删除、登录、支付、密码输入或批量关闭标签页前弹出确认卡片，支持「允许执行」「我已手动完成，继续」「拒绝」。
 - **多模型 BYOK 直连**：支持 OpenAI 兼容接口（OpenAI / DeepSeek / 通义千问 / OpenRouter / 本地 Ollama）以及 OpenAI / Anthropic / Google Gemini 原生 Provider，并内置一键连通性测试。
+- **精确 BYOK Token 审计（设置页）**：开启流式 `include_usage` 并通过模型层 v4 中间件在每次 LLM 响应完成时即时记账（即使工具中途停止或人工接管也不会丢账）；支持在设置页「Token 审计」标签按模型、服务商、日期、会话与时间范围精确查看输入 / 输出 / 缓存读取 / 缓存写入 / 推理思考 Tokens 与逐次调用明细，并提供 CSV / JSON 账单导出及单模型或全量清空。
 
 ## 技术栈
 
@@ -57,12 +58,12 @@ entrypoints/
   background.ts           # MV3 Service Worker：Port 通信、会话持久化、AgentRunner 调度
   content.ts              # Content Script：DOM 提取、交互执行、Shadow DOM 页面高亮
   sidepanel/              # Side Panel React 应用入口与样式
-src/
-  agent/                  # Vercel AI SDK AgentRunner、工具集、上下文裁剪、Provider 工厂、BrowserBridge
-  content/                # domExtractor、domExecutor、PageOverlay
-  shared/                 # Provider 预设、安全分类器（Ask/Auto & 受限页面检测）、storage 封装
-  sidepanel/components/   # PlanCard、StepsTimeline、ApprovalCard、OutcomeCard、SettingsModal、HistoryDrawer
-  types/                  # 共享类型与通信协议定义
+  src/
+    agent/                  # Vercel AI SDK AgentRunner、工具集、上下文裁剪、Provider 工厂、BrowserBridge
+    content/                # domExtractor、domExecutor、PageOverlay
+    shared/                 # Provider 预设、Token 审计引擎、安全分类器（Ask/Auto & 受限页面检测）、storage 封装
+    sidepanel/components/   # PlanCard、StepsTimeline、ApprovalCard、OutcomeCard、SettingsModal、TokenAuditPanel、HistoryDrawer
+    types/                  # 共享类型与通信协议定义
 tests/                    # Vitest 单元测试
 scripts/                  # Playwright 真实 Chromium 插件 E2E 验证脚本
 ```

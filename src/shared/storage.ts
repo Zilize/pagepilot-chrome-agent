@@ -1,10 +1,29 @@
-import type { ChatSession, ExtensionSettings } from '../types/messages';
+import type {
+  ChatSession,
+  ExtensionSettings,
+  TokenAuditRecord,
+  TokenAuditStore,
+} from '../types/messages';
 import { DEFAULT_SETTINGS } from './presets';
+import {
+  appendTokenAuditRecord,
+  clearTokenAuditInStore,
+  createEmptyTokenAuditStore,
+} from './tokenAudit';
 
 const SETTINGS_KEY = 'pagepilot_settings_v1';
 const SESSIONS_KEY = 'pagepilot_sessions_v1';
 const ACTIVE_SESSION_KEY = 'pagepilot_active_session_v1';
+const TOKEN_AUDIT_KEY = 'pagepilot_token_audit_v1';
 const MAX_STORED_SESSIONS = 25;
+
+let auditWriteChain: Promise<unknown> = Promise.resolve();
+
+function enqueueAuditOp<T>(op: () => Promise<T>): Promise<T> {
+  const run = auditWriteChain.then(op, op);
+  auditWriteChain = run.catch(() => {});
+  return run;
+}
 
 export function createEmptySession(): ChatSession {
   const now = Date.now();
@@ -122,4 +141,43 @@ export async function saveSessions(
 
 export async function saveActiveSessionId(sessionId: string): Promise<void> {
   await chrome.storage.local.set({ [ACTIVE_SESSION_KEY]: sessionId });
+}
+
+async function readTokenAuditRaw(): Promise<TokenAuditStore> {
+  const result = await chrome.storage.local.get(TOKEN_AUDIT_KEY);
+  const raw = result[TOKEN_AUDIT_KEY] as Partial<TokenAuditStore> | undefined;
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyTokenAuditStore();
+  }
+  return {
+    version: 1,
+    records: Array.isArray(raw.records) ? raw.records : [],
+    archivedBuckets: Array.isArray(raw.archivedBuckets) ? raw.archivedBuckets : [],
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+  };
+}
+
+export function loadTokenAuditStore(): Promise<TokenAuditStore> {
+  return enqueueAuditOp(() => readTokenAuditRaw());
+}
+
+export async function saveTokenAuditStore(store: TokenAuditStore): Promise<TokenAuditStore> {
+  await chrome.storage.local.set({ [TOKEN_AUDIT_KEY]: store });
+  return store;
+}
+
+export function appendAndPersistTokenAudit(record: TokenAuditRecord): Promise<TokenAuditStore> {
+  return enqueueAuditOp(async () => {
+    const current = await readTokenAuditRaw();
+    const next = appendTokenAuditRecord(current, record);
+    return saveTokenAuditStore(next);
+  });
+}
+
+export function clearAndPersistTokenAudit(modelKey?: string): Promise<TokenAuditStore> {
+  return enqueueAuditOp(async () => {
+    const current = await readTokenAuditRaw();
+    const next = clearTokenAuditInStore(current, modelKey);
+    return saveTokenAuditStore(next);
+  });
 }

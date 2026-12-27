@@ -4,16 +4,26 @@ import type {
   ClientPortMessage,
   ExtensionSettings,
   ServerPortMessage,
+  TokenAuditRecord,
+  TokenAuditStore,
 } from '../src/types/messages';
 import type { ContentPortIncomingMessage, ContentPortOutgoingMessage } from '../src/types/page';
 import {
+  appendAndPersistTokenAudit,
+  clearAndPersistTokenAudit,
   createEmptySession,
   loadSessions,
   loadSettings,
+  loadTokenAuditStore,
   saveActiveSessionId,
   saveSessions,
   saveSettings,
 } from '../src/shared/storage';
+import {
+  appendTokenAuditRecord,
+  buildTokenAuditRecord,
+  createEmptyTokenAuditStore,
+} from '../src/shared/tokenAudit';
 import { BrowserBridge } from '../src/agent/browserBridge';
 import { testModelConnection } from '../src/agent/llm';
 import { AgentRunner } from '../src/agent/runner';
@@ -29,9 +39,24 @@ export default defineBackground(() => {
 
   let settingsCache: ExtensionSettings | null = null;
   let sessionsCache: ChatSession[] = [];
+  let tokenAuditCache: TokenAuditStore = createEmptyTokenAuditStore();
   let activeSessionId = '';
   let initializedPromise: Promise<void> | null = null;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function recordAndBroadcastAudit(record: TokenAuditRecord): void {
+    tokenAuditCache = appendTokenAuditRecord(tokenAuditCache, record);
+    broadcast({
+      type: 'TOKEN_AUDIT_RECORD_ADDED',
+      record,
+      archivedBuckets: tokenAuditCache.archivedBuckets,
+    });
+    appendAndPersistTokenAudit(record)
+      .then((persisted) => {
+        tokenAuditCache = persisted;
+      })
+      .catch(() => {});
+  }
 
   function broadcast(msg: ServerPortMessage): void {
     for (const port of ports) {
@@ -88,6 +113,9 @@ export default defineBackground(() => {
     onErrorToast: (message) => {
       broadcast({ type: 'ERROR_TOAST', message });
     },
+    onTokenUsage: (record) => {
+      recordAndBroadcastAudit(record);
+    },
   });
 
   async function ensureInitialized(): Promise<void> {
@@ -97,6 +125,7 @@ export default defineBackground(() => {
         const loaded = await loadSessions();
         sessionsCache = loaded.sessions;
         activeSessionId = loaded.activeSessionId;
+        tokenAuditCache = await loadTokenAuditStore();
       })();
     }
     await initializedPromise;
@@ -362,12 +391,47 @@ export default defineBackground(() => {
 
         case 'TEST_CONNECTION': {
           const res = await testModelConnection(msg.settings);
+          if (res.ok || res.usage) {
+            const auditRecord = buildTokenAuditRecord({
+              provider: msg.settings.provider,
+              presetId: msg.settings.presetId,
+              baseURL: msg.settings.baseURL,
+              model: msg.settings.model,
+              responseModel: res.responseModel,
+              source: 'connection_test',
+              sessionId: null,
+              sessionTitle: '模型连通性测试',
+              turnId: null,
+              finishReason: res.finishReason,
+              latencyMs: res.latencyMs,
+              usage: res.usage,
+            });
+            recordAndBroadcastAudit(auditRecord);
+          }
           port.postMessage({
             type: 'TEST_CONNECTION_RESULT',
             ok: res.ok,
             message: res.message,
             latencyMs: res.latencyMs,
           } satisfies ServerPortMessage);
+          break;
+        }
+
+        case 'GET_TOKEN_AUDIT': {
+          tokenAuditCache = await loadTokenAuditStore();
+          port.postMessage({
+            type: 'TOKEN_AUDIT_SYNC',
+            store: tokenAuditCache,
+          } satisfies ServerPortMessage);
+          break;
+        }
+
+        case 'CLEAR_TOKEN_AUDIT': {
+          tokenAuditCache = await clearAndPersistTokenAudit(msg.modelKey);
+          broadcast({
+            type: 'TOKEN_AUDIT_SYNC',
+            store: tokenAuditCache,
+          });
           break;
         }
       }

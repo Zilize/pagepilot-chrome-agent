@@ -9,12 +9,14 @@ import type {
   ChatTurnMessage,
   ExtensionSettings,
   PendingApproval,
+  TokenAuditRecord,
   ToolStepRecord,
 } from '../types/messages';
 import { assessToolCallRisk } from '../shared/safety';
+import { buildTokenAuditRecord } from '../shared/tokenAudit';
 import type { BrowserBridge } from './browserBridge';
 import { compactAgentMessages, repairInterruptedModelMessages } from './contextManager';
-import { createLanguageModel } from './llm';
+import { createLanguageModel, wrapModelWithTokenAudit } from './llm';
 import { AgentStreamTextTracker } from './responseFormatter';
 import { buildSystemPrompt } from './systemPrompt';
 import { createBrowserTools, describeToolCall, summarizeToolOutput } from './tools';
@@ -23,6 +25,7 @@ export interface RunnerCallbacks {
   onSessionChange: (session: ChatSession) => void;
   onRunStateChange: (runState: ActiveRunState) => void;
   onErrorToast: (message: string) => void;
+  onTokenUsage?: (record: TokenAuditRecord) => void;
 }
 
 interface ActiveExecutionContext {
@@ -435,7 +438,26 @@ export class AgentRunner {
     });
 
     try {
-      const model = createLanguageModel(settings);
+      const baseModel = createLanguageModel(settings);
+      const model = wrapModelWithTokenAudit(baseModel, (event) => {
+        const record = buildTokenAuditRecord({
+          provider: settings.provider,
+          presetId: settings.presetId,
+          baseURL: settings.baseURL,
+          model: settings.model,
+          responseModel: event.responseModel,
+          source: 'agent_step',
+          sessionId: session.id,
+          sessionTitle: session.title,
+          turnId: assistantMsg.id,
+          stepIndex: exec.stepsUsed > 0 ? exec.stepsUsed : undefined,
+          finishReason: event.finishReason,
+          latencyMs: event.latencyMs,
+          usage: event.usage,
+          timestamp: event.timestamp,
+        });
+        this.callbacks.onTokenUsage?.(record);
+      });
       const activeTab = await this.bridge.getControlledTabSummary();
       const system = buildSystemPrompt({
         activeTab,

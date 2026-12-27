@@ -140,7 +140,24 @@ function createTestWebApp() {
 
 // 2. Deterministic OpenAI-compatible SSE streaming server exercising real Vercel AI SDK v7 client
 function createMockOpenAIServer(appUrl) {
-  function sendSSEText(res, text) {
+  let sawIncludeUsage = false;
+  let expectedAudit = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0 };
+
+  function buildStreamUsage(promptTokens, completionTokens, cachedTokens = 0) {
+    expectedAudit.calls += 1;
+    expectedAudit.inputTokens += promptTokens;
+    expectedAudit.outputTokens += completionTokens;
+    expectedAudit.totalTokens += promptTokens + completionTokens;
+    expectedAudit.cacheReadTokens += cachedTokens;
+    return {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens,
+      prompt_tokens_details: { cached_tokens: cachedTokens },
+    };
+  }
+
+  function sendSSEText(res, text, usage = buildStreamUsage(180, 45, 60)) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -159,11 +176,16 @@ function createMockOpenAIServer(appUrl) {
       id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
       choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
     })}\n\n`);
+    res.write(`data: ${JSON.stringify({
+      id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+      choices: [],
+      usage,
+    })}\n\n`);
     res.write('data: [DONE]\n\n');
     res.end();
   }
 
-  function sendSSEToolCalls(res, toolCalls, preambleText = '') {
+  function sendSSEToolCalls(res, toolCalls, preambleText = '', usage = buildStreamUsage(320, 64, 120)) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -198,6 +220,11 @@ function createMockOpenAIServer(appUrl) {
       id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
       choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
     })}\n\n`);
+    res.write(`data: ${JSON.stringify({
+      id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: 'mock-gpt',
+      choices: [],
+      usage,
+    })}\n\n`);
     res.write('data: [DONE]\n\n');
     res.end();
   }
@@ -222,6 +249,9 @@ function createMockOpenAIServer(appUrl) {
     req.on('end', () => {
       const payload = JSON.parse(body || '{}');
       const messages = payload.messages || [];
+      if (payload.stream && payload.stream_options?.include_usage === true) {
+        sawIncludeUsage = true;
+      }
 
       // Non-streaming connection test
       if (!payload.stream) {
@@ -233,6 +263,10 @@ function createMockOpenAIServer(appUrl) {
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        expectedAudit.calls += 1;
+        expectedAudit.inputTokens += 5;
+        expectedAudit.outputTokens += 2;
+        expectedAudit.totalTokens += 7;
         res.end(JSON.stringify({
           id: 'chatcmpl-test',
           object: 'chat.completion',
@@ -473,7 +507,11 @@ function createMockOpenAIServer(appUrl) {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      resolve({ server, url: `http://127.0.0.1:${addr.port}/v1` });
+      resolve({
+        server,
+        url: `http://127.0.0.1:${addr.port}/v1`,
+        getAuditStats: () => ({ sawIncludeUsage, ...expectedAudit }),
+      });
     });
   });
 }
@@ -712,6 +750,53 @@ async function main() {
     // Agent re-observes DOM and reports the exact human-edited value!
     await sp.getByText('陈思远（人工修改）').waitFor({ timeout: 15000 });
     console.log('[PASS] Scenario 4b: Human takeover unlocked page, manual edit persisted, resume forced Re-observe!');
+
+    // Test 5: BYOK Token Audit in Settings Page
+    const auditStats = mockLlm.getAuditStats();
+    if (!auditStats.sawIncludeUsage) {
+      throw new Error('Expected @ai-sdk/openai-compatible to send stream_options.include_usage=true');
+    }
+    await sp.getByTitle('模型与安全设置').click();
+    await sp.getByRole('button', { name: /Token 审计/ }).click();
+    await sp.getByText('BYOK Token 审计').waitFor({ timeout: 5000 });
+
+    const expectedTotalFormatted = auditStats.totalTokens.toLocaleString('en-US');
+    const expectedInputFormatted = auditStats.inputTokens.toLocaleString('en-US');
+    const expectedOutputFormatted = auditStats.outputTokens.toLocaleString('en-US');
+
+    const renderedTotal = (await sp.getByTestId('audit-total-tokens').textContent())?.trim();
+    const renderedInput = (await sp.getByTestId('audit-input-tokens').textContent())?.trim();
+    const renderedOutput = (await sp.getByTestId('audit-output-tokens').textContent())?.trim();
+
+    if (
+      renderedTotal !== expectedTotalFormatted ||
+      renderedInput !== expectedInputFormatted ||
+      renderedOutput !== expectedOutputFormatted
+    ) {
+      throw new Error(
+        `Token Audit mismatch! expected total=${expectedTotalFormatted} in=${expectedInputFormatted} out=${expectedOutputFormatted}, got total=${renderedTotal} in=${renderedInput} out=${renderedOutput}`,
+      );
+    }
+    console.log(
+      `[PASS] Scenario 5a: Exact BYOK Token Audit verified (${renderedTotal} total = ${renderedInput} in + ${renderedOutput} out across ${auditStats.calls} calls)!`,
+    );
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '09-settings-token-audit-model.png') });
+
+    // Switch across breakdown dimensions to verify provider, date, and session views render cleanly
+    await sp.getByRole('button', { name: '按服务商' }).click();
+    await sp.getByText('OpenAI 兼容').first().waitFor({ timeout: 5000 });
+    await sp.getByRole('button', { name: '按日期' }).click();
+    await sp.getByText('今天', { exact: true }).waitFor({ timeout: 5000 });
+    await sp.getByRole('button', { name: '按会话' }).click();
+    await sp.getByText('模型连通性测试').first().waitFor({ timeout: 5000 });
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '10-settings-token-audit-session.png') });
+    await sp.getByRole('button', { name: '按模型' }).click();
+
+    // Verify model filter & clear all audit records flow
+    await sp.getByRole('button', { name: '清空', exact: true }).click();
+    await sp.getByRole('button', { name: '确认清空', exact: true }).click();
+    await sp.getByText('暂无 Token 审计记录').waitFor({ timeout: 5000 });
+    console.log('[PASS] Scenario 5b: Multi-dimension breakdown (model/provider/date/session) and clear audit verified!');
 
     console.log('\nALL E2E SCENARIOS PASSED!');
   } finally {

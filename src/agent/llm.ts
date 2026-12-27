@@ -1,4 +1,10 @@
-import { generateText, type LanguageModel } from 'ai';
+import {
+  generateText,
+  wrapLanguageModel,
+  type LanguageModel,
+  type LanguageModelMiddleware,
+  type LanguageModelUsage,
+} from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -20,6 +26,7 @@ export function createLanguageModel(settings: ExtensionSettings): LanguageModel 
         name: settings.presetId || 'openai-compatible',
         baseURL: baseURL || 'https://api.openai.com/v1',
         apiKey: apiKey || 'ollama',
+        includeUsage: true,
       });
       return provider.chatModel(modelId);
     }
@@ -59,13 +66,122 @@ export function createLanguageModel(settings: ExtensionSettings): LanguageModel 
   }
 }
 
+export interface ModelCallUsageEvent {
+  usage: LanguageModelUsage;
+  responseModel?: string;
+  finishReason?: string;
+  latencyMs: number;
+  timestamp: number;
+}
+
+function convertV4UsageToUsage(v4Usage: {
+  inputTokens?: {
+    total?: number;
+    noCache?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+  };
+  outputTokens?: {
+    total?: number;
+    text?: number;
+    reasoning?: number;
+  };
+  raw?: unknown;
+}): LanguageModelUsage {
+  const inputTokens = v4Usage.inputTokens?.total;
+  const outputTokens = v4Usage.outputTokens?.total;
+  const totalTokens =
+    inputTokens !== undefined || outputTokens !== undefined
+      ? (inputTokens ?? 0) + (outputTokens ?? 0)
+      : undefined;
+  return {
+    inputTokens,
+    inputTokenDetails: {
+      noCacheTokens: v4Usage.inputTokens?.noCache,
+      cacheReadTokens: v4Usage.inputTokens?.cacheRead,
+      cacheWriteTokens: v4Usage.inputTokens?.cacheWrite,
+    },
+    outputTokens,
+    outputTokenDetails: {
+      textTokens: v4Usage.outputTokens?.text,
+      reasoningTokens: v4Usage.outputTokens?.reasoning,
+    },
+    totalTokens,
+    raw: v4Usage.raw as LanguageModelUsage['raw'],
+  };
+}
+
+/**
+ * Wrap a language model with a lightweight v4 middleware that captures token usage
+ * at the exact moment the provider finishes streaming its HTTP response—BEFORE
+ * any subsequent tool calls execute—so mid-tool aborts or human takeovers never
+ * lose already-billed BYOK token usage.
+ */
+export function wrapModelWithTokenAudit(
+  model: LanguageModel,
+  onCallUsage: (event: ModelCallUsageEvent) => void,
+): LanguageModel {
+  if (typeof model === 'string' || model.specificationVersion !== 'v4') {
+    return model;
+  }
+
+  const middleware: LanguageModelMiddleware = {
+    specificationVersion: 'v4',
+    wrapStream: async ({ doStream }) => {
+      const startedAt = Date.now();
+      const result = await doStream();
+      let responseModel: string | undefined;
+      let reported = false;
+
+      const transform = new TransformStream({
+        transform(chunk, controller) {
+          if (chunk.type === 'response-metadata' && chunk.modelId) {
+            responseModel = chunk.modelId;
+          } else if (chunk.type === 'finish' && !reported) {
+            reported = true;
+            const now = Date.now();
+            onCallUsage({
+              usage: convertV4UsageToUsage(chunk.usage),
+              responseModel,
+              finishReason:
+                typeof chunk.finishReason === 'string'
+                  ? chunk.finishReason
+                  : chunk.finishReason?.unified,
+              latencyMs: Math.max(0, now - startedAt),
+              timestamp: now,
+            });
+          }
+          controller.enqueue(chunk);
+        },
+      });
+
+      return {
+        ...result,
+        stream: result.stream.pipeThrough(transform),
+      };
+    },
+  };
+
+  return wrapLanguageModel({
+    model,
+    middleware,
+  });
+}
+
 export async function testModelConnection(
   settings: ExtensionSettings,
-): Promise<{ ok: boolean; message: string; latencyMs: number }> {
+): Promise<{
+  ok: boolean;
+  message: string;
+  latencyMs: number;
+  usage?: LanguageModelUsage;
+  responseModel?: string;
+  finishReason?: string;
+}> {
   const start = Date.now();
   try {
     const model = createLanguageModel(settings);
-    const { text } = await generateText({
+    const { text, usage, response, finishReason } = await generateText({
       model,
       prompt: 'Reply with exactly: OK',
       maxOutputTokens: 256,
@@ -75,6 +191,9 @@ export async function testModelConnection(
       ok: true,
       message: `连接成功（响应：${text.trim().slice(0, 40) || 'OK'}，耗时 ${latencyMs}ms）`,
       latencyMs,
+      usage,
+      responseModel: response?.modelId,
+      finishReason,
     };
   } catch (err) {
     const latencyMs = Date.now() - start;

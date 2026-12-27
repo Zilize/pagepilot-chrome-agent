@@ -31,8 +31,13 @@ import type {
   ClientPortMessage,
   ExtensionSettings,
   ServerPortMessage,
+  TokenAuditStore,
 } from '../../src/types/messages';
 import { DEFAULT_SETTINGS, findPreset } from '../../src/shared/presets';
+import {
+  appendTokenAuditRecord,
+  createEmptyTokenAuditStore,
+} from '../../src/shared/tokenAudit';
 import { ApprovalCard } from '../../src/sidepanel/components/ApprovalCard';
 import { HistoryDrawer } from '../../src/sidepanel/components/HistoryDrawer';
 import { OutcomeCard } from '../../src/sidepanel/components/OutcomeCard';
@@ -96,6 +101,9 @@ export default function App() {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('');
+  const [tokenAudit, setTokenAudit] = useState<TokenAuditStore>(() =>
+    createEmptyTokenAuditStore(),
+  );
   const [runState, setRunState] = useState<ActiveRunState>({
     sessionId: null,
     phase: 'idle',
@@ -188,6 +196,23 @@ export default function App() {
             testingConnRef.current = false;
             setTestingConn(false);
             setTestResult({ ok: msg.ok, message: msg.message });
+            break;
+
+          case 'TOKEN_AUDIT_SYNC':
+            setTokenAudit(msg.store);
+            break;
+
+          case 'TOKEN_AUDIT_RECORD_ADDED':
+            setTokenAudit((prev) => {
+              if (prev.records.some((r) => r.id === msg.record.id)) {
+                return prev;
+              }
+              const next = appendTokenAuditRecord(prev, msg.record);
+              return {
+                ...next,
+                archivedBuckets: msg.archivedBuckets,
+              };
+            });
             break;
 
           case 'ERROR_TOAST':
@@ -973,10 +998,16 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        tokenAudit={tokenAudit}
         testResult={testResult}
         testing={testingConn}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => sendPortMessage({ type: 'SAVE_SETTINGS', settings: next })}
+        onRefreshAudit={() => sendPortMessage({ type: 'GET_TOKEN_AUDIT' })}
+        onClearAudit={(modelKey) => {
+          sendPortMessage({ type: 'CLEAR_TOKEN_AUDIT', modelKey });
+          showToast(modelKey ? '已清空该模型的 Token 审计记录。' : '已清空全部 Token 审计记录。');
+        }}
         onTest={(draft) => {
           if (!portRef.current) {
             setTestResult({

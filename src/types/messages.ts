@@ -125,6 +125,64 @@ export interface ActiveTabSummary {
   restrictedReason?: string;
 }
 
+export type TokenAuditSource = 'agent_step' | 'connection_test';
+
+export type TokenAuditTimeRange = 'today' | '7d' | '30d' | 'all';
+
+export interface TokenAuditRecord {
+  id: string;
+  timestamp: number;
+  provider: ProviderKind;
+  presetId: string;
+  baseURL: string;
+  /** Model ID configured by the user in settings */
+  model: string;
+  /** Actual model ID reported by the upstream response metadata, if provided */
+  responseModel?: string;
+  source: TokenAuditSource;
+  sessionId: string | null;
+  sessionTitle: string;
+  turnId: string | null;
+  stepIndex?: number;
+  finishReason?: string;
+  latencyMs?: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  /** False when the upstream provider/proxy omitted usage in the response */
+  usageAvailable: boolean;
+}
+
+export interface TokenAuditArchiveBucket {
+  key: string;
+  /** Local calendar date YYYY-MM-DD */
+  dateKey: string;
+  /** Epoch ms for local start-of-day */
+  timestamp: number;
+  provider: ProviderKind;
+  presetId: string;
+  model: string;
+  source: TokenAuditSource;
+  calls: number;
+  unreportedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+}
+
+export interface TokenAuditStore {
+  version: 1;
+  records: TokenAuditRecord[];
+  archivedBuckets: TokenAuditArchiveBucket[];
+  updatedAt: number;
+}
+
 /** Messages sent from Side Panel -> Background over chrome.runtime.Port */
 export type ClientPortMessage =
   | { type: 'INIT_STATE' }
@@ -146,7 +204,9 @@ export type ClientPortMessage =
   | { type: 'SELECT_SESSION'; sessionId: string }
   | { type: 'DELETE_SESSION'; sessionId: string }
   | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
-  | { type: 'TEST_CONNECTION'; settings: ExtensionSettings };
+  | { type: 'TEST_CONNECTION'; settings: ExtensionSettings }
+  | { type: 'GET_TOKEN_AUDIT' }
+  | { type: 'CLEAR_TOKEN_AUDIT'; modelKey?: string };
 
 /** Messages sent from Background -> Side Panel over chrome.runtime.Port */
 export type ServerPortMessage =
@@ -179,6 +239,15 @@ export type ServerPortMessage =
       ok: boolean;
       message: string;
       latencyMs?: number;
+    }
+  | {
+      type: 'TOKEN_AUDIT_SYNC';
+      store: TokenAuditStore;
+    }
+  | {
+      type: 'TOKEN_AUDIT_RECORD_ADDED';
+      record: TokenAuditRecord;
+      archivedBuckets: TokenAuditArchiveBucket[];
     }
   | {
       type: 'ERROR_TOAST';
