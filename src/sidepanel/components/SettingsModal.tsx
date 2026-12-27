@@ -83,7 +83,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[2px] p-3"
     >
-      <div className="w-full max-w-[390px] max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#E7E7E3] shadow-[0_16px_48px_rgba(0,0,0,0.14)] overflow-hidden">
+      <div className="pp-modal-in w-full max-w-[390px] max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#E5E5E0] shadow-[0_20px_54px_rgba(0,0,0,0.16)] overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#EFEFEC]">
           <div>
             <h2 className="text-[13.5px] font-semibold text-[#18181B] tracking-[-0.015em]">
@@ -209,12 +209,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className={`flex items-start gap-2 rounded-lg px-2.5 py-2 text-[11.5px] border ${
                   testResult.ok
-                    ? 'bg-[#F7F7F5] border-[#D4D4CE] text-[#18181B]'
+                    ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#065F46]'
                     : 'bg-[#FAF2F2] border-[#B42318]/25 text-[#B42318]'
                 }`}
               >
                 {testResult.ok ? (
-                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-white">
+                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981] text-white">
                     <Check className="h-2.5 w-2.5 stroke-[2.6]" />
                   </span>
                 ) : (
@@ -266,31 +266,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Overlay & Multimodal Switches */}
-          <div className="space-y-3">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
+          <div className="space-y-2.5">
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-[#ECECE8] bg-[#FAFAF9] px-3 py-2.5 cursor-pointer hover:border-[#DCDCD7] transition-colors">
               <div>
-                <div className="text-[12px] font-medium text-[#18181B]">页面高亮与状态浮条</div>
-                <div className="text-[11px] text-[#8E8E93]">操作元素时在网页中显示极简边框</div>
+                <div className="text-[12px] font-medium text-[#18181B]">
+                  页面高亮、虚拟光标与状态浮条
+                </div>
+                <div className="text-[11px] text-[#8E8E93]">
+                  执行时显示护盾边框、平滑虚拟光标与控制浮条
+                </div>
               </div>
-              <input
-                type="checkbox"
-                checked={draft.showPageOverlay}
-                onChange={(e) => setDraft({ ...draft, showPageOverlay: e.target.checked })}
-                className="h-4 w-4 accent-[#18181B] rounded"
-              />
+              <span className="relative inline-flex shrink-0 items-center">
+                <input
+                  type="checkbox"
+                  checked={draft.showPageOverlay}
+                  onChange={(e) => setDraft({ ...draft, showPageOverlay: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <span className="h-5 w-9 rounded-full bg-[#DCDCD7] peer-checked:bg-[#18181B] transition-colors" />
+                <span className="pointer-events-none absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4" />
+              </span>
             </label>
 
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-[#ECECE8] bg-[#FAFAF9] px-3 py-2.5 cursor-pointer hover:border-[#DCDCD7] transition-colors">
               <div>
                 <div className="text-[12px] font-medium text-[#18181B]">视口截图多模态兜底</div>
                 <div className="text-[11px] text-[#8E8E93]">需当前模型支持图像输入</div>
               </div>
-              <input
-                type="checkbox"
-                checked={draft.enableVisionFallback}
-                onChange={(e) => setDraft({ ...draft, enableVisionFallback: e.target.checked })}
-                className="h-4 w-4 accent-[#18181B] rounded"
-              />
+              <span className="relative inline-flex shrink-0 items-center">
+                <input
+                  type="checkbox"
+                  checked={draft.enableVisionFallback}
+                  onChange={(e) => setDraft({ ...draft, enableVisionFallback: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <span className="h-5 w-9 rounded-full bg-[#DCDCD7] peer-checked:bg-[#18181B] transition-colors" />
+                <span className="pointer-events-none absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4" />
+              </span>
             </label>
           </div>
         </form>

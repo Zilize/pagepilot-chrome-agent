@@ -20,10 +20,10 @@ function StepIcon({ status }: { status: ToolStepStatus }) {
     case 'running':
       return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#18181B]" />;
     case 'awaiting_approval':
-      return <Shield className="h-3 w-3 shrink-0 text-[#18181B]" />;
+      return <Shield className="h-3 w-3 shrink-0 text-[#D97706]" />;
     case 'completed':
     case 'approved':
-      return <Check className="h-3 w-3 shrink-0 text-[#71717A]" />;
+      return <Check className="h-3 w-3 shrink-0 text-[#10B981]" />;
     case 'denied':
       return <Shield className="h-3 w-3 shrink-0 text-[#A1A1AA]" />;
     case 'error':
@@ -65,11 +65,11 @@ export const StepsTimeline: React.FC<StepsTimelineProps> = ({ steps, isStreaming
   };
 
   return (
-    <div className="rounded-xl border border-[#E7E7E3] bg-white overflow-hidden">
+    <div className="pp-animate-in rounded-xl border border-[#E5E5E0] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025)] overflow-hidden">
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-[#FAFAF9] transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#FAFAF9] transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {runningStep ? (
@@ -102,26 +102,39 @@ export const StepsTimeline: React.FC<StepsTimelineProps> = ({ steps, isStreaming
                 <button
                   type="button"
                   onClick={() => toggleItem(step.id)}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-[#FAFAF9] transition-colors group cursor-pointer"
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors group cursor-pointer ${
+                    step.status === 'awaiting_approval'
+                      ? 'bg-[#FFFBEB]/70 hover:bg-[#FFFBEB]'
+                      : step.status === 'running'
+                        ? 'bg-[#F8F8F6]'
+                        : 'hover:bg-[#FAFAF9]'
+                  }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <StepIcon status={step.status} />
                     <span
-                      className={`text-[12px] truncate ${
+                      className={`text-[12px] shrink-0 ${
                         step.status === 'running' || step.status === 'awaiting_approval'
                           ? 'font-medium text-[#18181B]'
                           : step.status === 'error'
                             ? 'text-[#B42318]'
-                            : 'text-[#3F3F46]'
+                            : 'text-[#27272A]'
                       }`}
                     >
                       {step.label}
                     </span>
+                    {step.summary && (
+                      <span className="text-[11px] text-[#8E8E93] truncate">
+                        {step.summary}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {duration && (
-                      <span className="text-[10.5px] text-[#A1A1AA] tabular-nums">{duration}</span>
+                      <span className="text-[10.5px] font-mono text-[#A1A1AA] tabular-nums">
+                        {duration}
+                      </span>
                     )}
                     {isOpen ? (
                       <ChevronDown className="h-3 w-3 text-[#71717A]" />

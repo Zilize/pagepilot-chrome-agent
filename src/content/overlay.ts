@@ -118,32 +118,32 @@ export class PageOverlay {
         pointer-events: none;
         z-index: 1;
         opacity: 0;
-        transition: opacity 200ms ease, box-shadow 220ms ease;
+        transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
         box-sizing: border-box;
       }
       .pp-frame.mode-running {
         opacity: 1;
         box-shadow:
-          inset 0 0 0 2.5px rgba(24, 24, 27, 0.72),
-          inset 0 0 22px rgba(24, 24, 27, 0.14);
-        animation: pp-frame-breathe 2.4s ease-in-out infinite;
+          inset 0 0 0 2px rgba(24, 24, 27, 0.78),
+          inset 0 0 26px rgba(24, 24, 27, 0.11);
+        animation: pp-frame-breathe 2.6s ease-in-out infinite;
       }
       .pp-frame.mode-approval {
         opacity: 1;
         box-shadow:
-          inset 0 0 0 2.5px rgba(217, 119, 6, 0.78),
-          inset 0 0 20px rgba(217, 119, 6, 0.14);
+          inset 0 0 0 2.5px rgba(217, 119, 6, 0.85),
+          inset 0 0 28px rgba(245, 158, 11, 0.16);
       }
       @keyframes pp-frame-breathe {
         0%, 100% {
           box-shadow:
-            inset 0 0 0 2.5px rgba(24, 24, 27, 0.58),
-            inset 0 0 18px rgba(24, 24, 27, 0.10);
+            inset 0 0 0 2px rgba(24, 24, 27, 0.52),
+            inset 0 0 18px rgba(24, 24, 27, 0.07);
         }
         50% {
           box-shadow:
-            inset 0 0 0 2.5px rgba(24, 24, 27, 0.86),
-            inset 0 0 28px rgba(24, 24, 27, 0.18);
+            inset 0 0 0 2px rgba(24, 24, 27, 0.88),
+            inset 0 0 30px rgba(24, 24, 27, 0.15);
         }
       }
 
@@ -165,10 +165,10 @@ export class PageOverlay {
         position: fixed;
         z-index: 3;
         border: 1.5px solid #18181b;
-        background: rgba(24, 24, 27, 0.06);
-        border-radius: 6px;
-        box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.10);
-        transition: opacity 140ms ease, top 120ms ease, left 120ms ease, width 120ms ease, height 120ms ease;
+        background: rgba(24, 24, 27, 0.045);
+        border-radius: 8px;
+        box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.09);
+        transition: opacity 160ms ease, top 140ms cubic-bezier(0.22, 1, 0.36, 1), left 140ms cubic-bezier(0.22, 1, 0.36, 1), width 140ms cubic-bezier(0.22, 1, 0.36, 1), height 140ms cubic-bezier(0.22, 1, 0.36, 1);
         opacity: 0;
         pointer-events: none;
         box-sizing: border-box;
@@ -180,28 +180,32 @@ export class PageOverlay {
         border-color: #d97706;
         border-width: 2px;
         border-style: dashed;
-        background: rgba(217, 119, 6, 0.08);
-        box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.16);
+        background: rgba(245, 158, 11, 0.08);
+        box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
       }
       .pp-label {
         position: absolute;
         left: -1.5px;
-        top: -27px;
-        background: #18181b;
+        top: -24px;
+        background: rgba(20, 20, 23, 0.90);
+        backdrop-filter: blur(8px);
         color: #fafafa;
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 500;
-        line-height: 1;
-        padding: 5px 8px;
-        border-radius: 5px;
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
         white-space: nowrap;
-        max-width: 280px;
+        max-width: 240px;
         overflow: hidden;
         text-overflow: ellipsis;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
       }
       .pp-highlight.persistent .pp-label {
-        background: #b45309;
+        background: rgba(180, 83, 9, 0.94);
+        border-color: rgba(254, 243, 199, 0.25);
       }
 
       /* 4. Smooth Virtual Agent Cursor */
@@ -227,33 +231,52 @@ export class PageOverlay {
         opacity: 1;
       }
       .pp-cursor-svg {
-        width: 22px;
-        height: 22px;
+        width: 24px;
+        height: 24px;
         display: block;
-        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.28));
-        transform-origin: 3px 2px;
+        filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.26)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18));
+        transform-origin: 4px 3px;
         transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
       }
       .pp-cursor.pressing .pp-cursor-svg {
-        transform: scale(0.84);
+        transform: scale(0.82) rotate(-3deg);
       }
       .pp-cursor-tag {
-        margin-left: 3px;
-        margin-top: 13px;
-        padding: 2.5px 7px;
+        margin-left: 2px;
+        margin-top: 14px;
+        padding: 3px 8px 3px 6px;
         border-radius: 999px;
-        background: rgba(24, 24, 27, 0.92);
+        background: rgba(20, 20, 23, 0.92);
+        backdrop-filter: blur(10px);
         color: #fafafa;
         font-size: 10.5px;
         font-weight: 500;
         line-height: 1.2;
         letter-spacing: -0.01em;
         white-space: nowrap;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
+      }
+      .pp-cursor-tag::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 999px;
+        background: #ffffff;
+        flex-shrink: 0;
+      }
+      .pp-cursor.typing .pp-cursor-tag::before {
+        background: #34d399;
+      }
+      .pp-cursor.approval .pp-cursor-tag {
+        background: rgba(180, 83, 9, 0.95);
+        border-color: rgba(254, 243, 199, 0.3);
+      }
+      .pp-cursor.approval .pp-cursor-tag::before {
+        background: #fde68a;
       }
       .pp-cursor.typing .pp-cursor-tag::after {
         content: "";
@@ -269,23 +292,24 @@ export class PageOverlay {
       }
       .pp-ripple {
         position: fixed;
-        width: 12px;
-        height: 12px;
-        margin-left: -6px;
-        margin-top: -6px;
+        width: 14px;
+        height: 14px;
+        margin-left: -7px;
+        margin-top: -7px;
         border-radius: 999px;
         border: 2px solid rgba(24, 24, 27, 0.85);
-        background: rgba(24, 24, 27, 0.12);
+        background: rgba(24, 24, 27, 0.10);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
         pointer-events: none;
-        animation: pp-ripple-expand 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        animation: pp-ripple-expand 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
       }
       @keyframes pp-ripple-expand {
         0% {
-          transform: scale(0.5);
+          transform: scale(0.45);
           opacity: 0.95;
         }
         100% {
-          transform: scale(3.6);
+          transform: scale(3.8);
           opacity: 0;
         }
       }
@@ -317,17 +341,19 @@ export class PageOverlay {
         align-items: flex-end;
       }
       .pp-hint {
-        padding: 5px 11px;
+        padding: 6px 12px;
         border-radius: 999px;
-        background: rgba(24, 24, 27, 0.92);
-        color: #f4f4f5;
+        background: rgba(20, 20, 23, 0.95);
+        backdrop-filter: blur(12px);
+        color: #ffffff;
         font-size: 11.5px;
         font-weight: 500;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        letter-spacing: -0.01em;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.16);
         opacity: 0;
-        transform: translateY(4px);
-        transition: opacity 150ms ease, transform 150ms ease;
+        transform: translateY(5px);
+        transition: opacity 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
         white-space: nowrap;
         pointer-events: none;
       }
@@ -343,17 +369,33 @@ export class PageOverlay {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 6px 8px 6px 12px;
+        padding: 6px 7px 6px 13px;
         border-radius: 999px;
-        background: rgba(24, 24, 27, 0.94);
+        background: rgba(20, 20, 23, 0.92);
         color: #fafafa;
         font-size: 12px;
         font-weight: 500;
         letter-spacing: -0.01em;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.12);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        backdrop-filter: blur(10px);
-        max-width: min(92vw, 520px);
+        box-shadow:
+          0 14px 36px rgba(0, 0, 0, 0.26),
+          0 2px 6px rgba(0, 0, 0, 0.14),
+          inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(14px) saturate(140%);
+        max-width: min(92vw, 540px);
+      }
+      .pp-kbd {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 4px;
+        margin-left: 5px;
+        border-radius: 4px;
+        background: rgba(24, 24, 27, 0.10);
+        color: #52525b;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9.5px;
+        font-weight: 600;
+        line-height: 1.2;
       }
       .pp-capsule.nudge {
         animation: pp-capsule-nudge 260ms ease;
@@ -479,10 +521,10 @@ export class PageOverlay {
     cursorEl.innerHTML = `
       <svg class="pp-cursor-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
-          d="M4.2 2.8L19.4 10.6L12.4 12.8L9.6 19.6L4.2 2.8Z"
+          d="M4.5 2.6L19.2 10.9C19.8 11.2 19.6 12.1 19 12.3L12.7 13.7L10.3 19.6C10 20.2 9.1 20.1 8.9 19.5L4.1 3.3C3.9 2.7 4.1 2.4 4.5 2.6Z"
           fill="#18181B"
           stroke="#FFFFFF"
-          stroke-width="1.8"
+          stroke-width="1.9"
           stroke-linejoin="round"
         />
       </svg>
@@ -517,7 +559,7 @@ export class PageOverlay {
     takeoverBtnEl.type = 'button';
     takeoverBtnEl.className = 'pp-btn pp-btn-primary';
     takeoverBtnEl.setAttribute('data-pp-action', 'takeover');
-    takeoverBtnEl.textContent = '接管';
+    takeoverBtnEl.innerHTML = '接管<span class="pp-kbd">Esc</span>';
     takeoverBtnEl.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -714,8 +756,10 @@ export class PageOverlay {
     } else {
       this.takeoverBtnEl?.classList.remove('hidden');
       if (this.takeoverBtnEl) {
-        this.takeoverBtnEl.textContent =
-          payload.mode === 'awaiting_approval' ? '接管页面' : '接管';
+        this.takeoverBtnEl.innerHTML =
+          payload.mode === 'awaiting_approval'
+            ? '接管页面<span class="pp-kbd">Esc</span>'
+            : '接管<span class="pp-kbd">Esc</span>';
       }
       this.resumeBtnEl?.classList.add('hidden');
     }
@@ -742,6 +786,7 @@ export class PageOverlay {
     const badge = options.badgeText ?? this.badgeForAction(options.action);
     this.cursorTagEl.textContent = badge;
     this.cursorEl.classList.toggle('typing', options.action === 'type');
+    this.cursorEl.classList.toggle('approval', this.mode === 'awaiting_approval');
 
     if (!this.cursorVisible) {
       // Spawn gracefully near upper-right / center-right rather than jumping from (0,0)
@@ -932,7 +977,7 @@ export class PageOverlay {
       return;
     }
 
-    this.highlightLabel.textContent = `PagePilot · ${label}`;
+    this.highlightLabel.textContent = label.replace(/^PagePilot\s*[·•-]\s*/i, '');
     this.highlightBox.classList.toggle('persistent', persistent);
     this.highlightBox.classList.add('visible');
     this.startTracking();

@@ -8,13 +8,17 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  FileText,
+  GitCompare,
   Globe,
   Hand,
   History,
+  Layers,
   Loader2,
   Play,
   Plus,
   RotateCcw,
+  Search,
   Settings,
   Shield,
   Square,
@@ -38,18 +42,22 @@ import { StepsTimeline } from '../../src/sidepanel/components/StepsTimeline';
 
 const QUICK_PROMPTS = [
   {
+    icon: FileText,
     title: '总结当前页面要点',
     prompt: '请读取当前网页，提炼核心内容与 3~5 条关键要点。',
   },
   {
+    icon: Search,
     title: '页内查找并定位内容',
     prompt: '帮我在当前页面查找和价格或主要功能相关的内容并滚动定位。',
   },
   {
+    icon: Layers,
     title: '整理当前打开的标签页',
     prompt: '列出我当前打开的所有标签页，按主题分组，并告诉我哪些重复或可以关闭。',
   },
   {
+    icon: GitCompare,
     title: '多步搜索并整理对比',
     prompt: '在当前网站搜索一个关键词，浏览前两个结果，然后帮我整理成对比清单。',
   },
@@ -356,10 +364,10 @@ export default function App() {
   return (
     <div className="h-screen w-full flex flex-col bg-[#F8F8F7] text-[#18181B] overflow-hidden">
       {/* Minimal Flat Header */}
-      <header className="shrink-0 bg-[#F8F8F7] border-b border-[#EAEAE6] px-3.5 pt-2.5 pb-2 space-y-1.5">
+      <header className="shrink-0 bg-[#F8F8F7]/95 backdrop-blur-sm border-b border-[#E7E7E2] px-3.5 pt-2.5 pb-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="h-6 w-6 rounded-md bg-[#18181B] flex items-center justify-center shrink-0">
+            <div className="h-6 w-6 rounded-lg bg-[#18181B] shadow-[0_1px_3px_rgba(0,0,0,0.18)] flex items-center justify-center shrink-0">
               <svg
                 viewBox="0 0 16 16"
                 fill="none"
@@ -370,11 +378,11 @@ export default function App() {
                 <path d="M13.5 2.5L7.4 8.6L8.8 13.5L13.5 2.5Z" fill="#B4B4BA" />
               </svg>
             </div>
-            <div className="flex items-baseline gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#18181B]">
                 PagePilot
               </span>
-              <span className="text-[11px] text-[#8E8E93] truncate max-w-[125px]">
+              <span className="rounded-md bg-[#EFEFEC] border border-[#E4E4DF] px-1.5 py-0.5 text-[10.5px] font-mono text-[#52525B] truncate max-w-[132px] leading-none">
                 {settings.model || '未配置'}
               </span>
             </div>
@@ -416,20 +424,19 @@ export default function App() {
         </div>
 
         {/* Slim Integrated Tab Context Strip */}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => sendPortMessage({ type: 'REFRESH_ACTIVE_TAB' })}
-            className="flex items-center gap-1.5 min-w-0 text-left rounded-md py-0.5 pr-1 hover:text-[#18181B] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 min-w-0 text-left rounded-full bg-white/80 border border-[#E7E7E2] px-2 py-0.5 hover:border-[#D4D4CE] hover:bg-white transition-colors cursor-pointer"
             title={`${activeTab.url || activeTab.title}\n点击刷新当前标签页状态`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                activeTab.injectable ? 'bg-[#18181B]' : 'bg-[#A1A1AA]'
+                activeTab.injectable ? 'bg-[#10B981]' : 'bg-[#A1A1AA]'
               }`}
             />
-            <Globe className="h-3 w-3 text-[#8E8E93] shrink-0" />
-            <span className="text-[11.5px] text-[#71717A] truncate">
+            <span className="text-[11px] text-[#52525B] truncate">
               {activeTab.title || extractHost(activeTab.url) || '未检测网页'}
             </span>
           </button>
@@ -438,9 +445,17 @@ export default function App() {
             type="button"
             onClick={toggleApprovalModeQuick}
             title="点击切换敏感操作确认模式（Ask / Auto）"
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#52525B] hover:bg-[#ECECE8] hover:text-[#18181B] shrink-0 transition-colors cursor-pointer"
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium shrink-0 transition-colors cursor-pointer ${
+              settings.approvalMode === 'ask'
+                ? 'border-[#E2E2DD] bg-white text-[#27272A] hover:border-[#D4D4CE]'
+                : 'border-[#18181B] bg-[#18181B] text-white hover:bg-[#2E2E32]'
+            }`}
           >
-            <Shield className="h-3 w-3 text-[#71717A]" />
+            <Shield
+              className={`h-3 w-3 ${
+                settings.approvalMode === 'ask' ? 'text-[#52525B]' : 'text-[#FAFAFA]'
+              }`}
+            />
             {settings.approvalMode === 'ask' ? 'Ask' : 'Auto'}
           </button>
         </div>
@@ -512,9 +527,9 @@ export default function App() {
         className="relative flex-1 overflow-y-auto px-3.5 py-4 space-y-5"
       >
         {!activeSession || activeSession.messages.length === 0 ? (
-          <div className="pt-8 space-y-6">
+          <div className="pt-5 space-y-5 pp-animate-in">
             {needsConfig && (
-              <div className="rounded-xl border border-[#DCDCD7] bg-white p-3.5 flex items-center justify-between gap-3">
+              <div className="rounded-xl border border-[#DCDCD7] bg-white p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-semibold text-[#18181B]">
                     配置模型以开始使用
@@ -537,7 +552,7 @@ export default function App() {
             )}
 
             <div className="px-0.5 space-y-1.5">
-              <h1 className="text-[18px] font-semibold tracking-[-0.025em] text-[#18181B] leading-snug">
+              <h1 className="text-[19px] font-semibold tracking-[-0.03em] text-[#18181B] leading-snug">
                 你想在浏览器里完成什么？
               </h1>
               <p className="text-[12.5px] text-[#71717A] leading-relaxed">
@@ -545,23 +560,48 @@ export default function App() {
               </p>
             </div>
 
-            <div className="divide-y divide-[#EAEAE6] border-y border-[#EAEAE6]">
-              {QUICK_PROMPTS.map((item) => (
-                <button
-                  key={item.title}
-                  type="button"
-                  onClick={() => handleSubmit(item.prompt)}
-                  className="group w-full flex items-center justify-between gap-3 py-3 px-1 text-left hover:bg-[#F2F2EF]/80 transition-colors cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#18181B]">{item.title}</div>
-                    <div className="text-[11.5px] text-[#8E8E93] mt-0.5 truncate">
-                      {item.prompt}
+            <div className="space-y-2">
+              {QUICK_PROMPTS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => handleSubmit(item.prompt)}
+                    className="group w-full flex items-center justify-between gap-3 rounded-xl border border-[#E7E7E2] bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:border-[#CFCFC8] hover:shadow-[0_3px_10px_rgba(0,0,0,0.04)] transition-all cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5F5F2] border border-[#EAEAE6] text-[#52525B] group-hover:bg-[#18181B] group-hover:border-[#18181B] group-hover:text-white transition-colors">
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-[#18181B] tracking-[-0.01em]">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-[#8E8E93] mt-0.5 truncate">
+                          {item.prompt}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA] group-hover:text-[#18181B] transition-colors" />
-                </button>
-              ))}
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#B4B4B8] group-hover:text-[#18181B] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Globe className="h-3 w-3 text-[#71717A]" />
+                实时页面感知
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Hand className="h-3 w-3 text-[#71717A]" />
+                Esc 一键接管
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Shield className="h-3 w-3 text-[#71717A]" />
+                敏感操作审批
+              </span>
             </div>
           </div>
         ) : (
@@ -575,8 +615,8 @@ export default function App() {
 
             if (msg.role === 'user') {
               return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#ECECE8] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#18181B] whitespace-pre-wrap break-words">
+                <div key={msg.id} className="flex justify-end pp-animate-in">
+                  <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#EAEAE5] border border-[#E2E2DC] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#18181B] whitespace-pre-wrap break-words">
                     {msg.content}
                   </div>
                 </div>
@@ -654,50 +694,55 @@ export default function App() {
                 {isLastAssistant &&
                   runState.sessionId === activeSession.id &&
                   runState.phase === 'human_takeover' && (
-                    <div className="rounded-xl border border-[#18181B]/20 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] space-y-3">
-                      <div className="flex items-start gap-2.5">
-                        <div className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#18181B] text-white">
-                          <Hand className="h-3.5 w-3.5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#18181B] tracking-[-0.01em]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                            你正在手动接管页面
+                    <div className="pp-animate-in rounded-xl border border-[#10B981]/35 bg-white shadow-[0_4px_18px_rgba(16,185,129,0.08)] overflow-hidden">
+                      <div className="h-[2.5px] w-full bg-gradient-to-r from-[#10B981] via-[#059669] to-[#10B981]" />
+                      <div className="p-3.5 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <div className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] border border-[#10B981]/30 text-[#047857]">
+                            <Hand className="h-3.5 w-3.5" />
                           </div>
-                          <p className="text-[12px] text-[#52525B] mt-0.5 leading-relaxed">
-                            {runState.takeoverReason ||
-                              '页面交互已解锁。完成手动操作后，点击下方按钮交还控制权，PagePilot 将重新读取最新页面并继续。'}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                              <span className="text-[12.5px] font-semibold text-[#18181B] tracking-[-0.015em]">
+                                你正在手动接管页面
+                              </span>
+                            </div>
+                            <p className="text-[12px] text-[#52525B] mt-0.5 leading-relaxed">
+                              {runState.takeoverReason ||
+                                '页面交互已解锁。完成手动操作后，点击下方按钮交还控制权，PagePilot 将重新读取最新页面并继续。'}
+                            </p>
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendPortMessage({
-                              type: 'RESUME_FROM_TAKEOVER',
-                              sessionId: activeSession.id,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#18181B] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#2E2E32] active:bg-black transition-colors cursor-pointer"
-                        >
-                          <Play className="h-3 w-3 fill-current" />
-                          交还并继续
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendPortMessage({
-                              type: 'STOP_RUN',
-                              sessionId: activeSession.id,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#71717A] hover:bg-[#F2F2EF] hover:text-[#18181B] transition-colors cursor-pointer"
-                        >
-                          <Square className="h-3 w-3" />
-                          停止任务
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendPortMessage({
+                                type: 'RESUME_FROM_TAKEOVER',
+                                sessionId: activeSession.id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#18181B] px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] hover:bg-[#2E2E32] active:bg-black transition-colors cursor-pointer"
+                          >
+                            <Play className="h-3 w-3 fill-current" />
+                            交还并继续
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendPortMessage({
+                                type: 'STOP_RUN',
+                                sessionId: activeSession.id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#71717A] hover:bg-[#F2F2EF] hover:text-[#18181B] transition-colors cursor-pointer"
+                          >
+                            <Square className="h-3 w-3" />
+                            停止任务
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -818,10 +863,18 @@ export default function App() {
         )}
 
         {isCurrentSessionRunning && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#E7E7E3] px-3 py-1.5">
+          <div
+            className={`flex items-center justify-between gap-2 rounded-xl bg-white border px-3 py-1.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] transition-colors ${
+              runState.phase === 'awaiting_approval'
+                ? 'border-[#F59E0B]/40'
+                : runState.phase === 'human_takeover'
+                  ? 'border-[#10B981]/40'
+                  : 'border-[#E5E5E0]'
+            }`}
+          >
             <div className="flex items-center gap-2 min-w-0">
               {runState.phase === 'awaiting_approval' ? (
-                <Shield className="h-3.5 w-3.5 text-[#18181B] shrink-0" />
+                <Shield className="h-3.5 w-3.5 text-[#D97706] shrink-0" />
               ) : runState.phase === 'human_takeover' ? (
                 <Hand className="h-3.5 w-3.5 text-[#10B981] shrink-0" />
               ) : (
@@ -881,7 +934,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex items-end gap-2 rounded-2xl border border-[#DFDFDB] bg-white px-3 py-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] focus-within:border-[#18181B] transition-colors">
+        <div className="flex items-end gap-2 rounded-2xl border border-[#DCDCD6] bg-white px-3.5 py-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.035)] focus-within:border-[#18181B] focus-within:ring-2 focus-within:ring-[#18181B]/10 focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] transition-all">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -892,7 +945,7 @@ export default function App() {
               isCurrentSessionRunning && runState.phase === 'running'
                 ? '运行中，输入内容可随时追加纠偏…'
                 : isCurrentSessionRunning && runState.phase === 'human_takeover'
-                  ? '接管完成？输入补充说明并回车，交还控制权给 PagePilot…'
+                  ? '接管完成？可附带说明并回车继续…'
                   : '给 PagePilot 发送消息或任务…'
             }
             className="flex-1 resize-none bg-transparent text-[13px] text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none max-h-28 leading-relaxed"

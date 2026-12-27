@@ -43,7 +43,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 flex bg-black/25 backdrop-blur-[1px]">
-      <div className="w-[288px] max-w-[85vw] h-full bg-[#F8F8F7] border-r border-[#E7E7E3] shadow-2xl flex flex-col">
+      <div className="pp-drawer-in w-[288px] max-w-[85vw] h-full bg-[#F8F8F7] border-r border-[#E5E5E0] shadow-2xl flex flex-col">
         <div className="flex items-center justify-between px-3.5 py-3 border-b border-[#EAEAE6]">
           <span className="text-[12.5px] font-semibold text-[#18181B] tracking-[-0.01em]">
             历史会话
@@ -76,9 +76,9 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
             return (
               <div
                 key={s.id}
-                className={`group flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors ${
+                className={`group flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-all ${
                   active
-                    ? 'bg-white border border-[#E2E2DE]'
+                    ? 'bg-white border border-[#DCDCD7] shadow-[0_1px_4px_rgba(0,0,0,0.04)]'
                     : 'hover:bg-[#EFEFEC] border border-transparent'
                 }`}
               >
