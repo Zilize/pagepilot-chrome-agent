@@ -60,7 +60,7 @@ export interface ExecutorDeps {
 
 export async function highlightElementById(
   elementId: number,
-  label: string,
+  _label: string,
   persistent = true,
   deps: ExecutorDeps = {},
 ): Promise<PageActionResult> {
@@ -73,13 +73,12 @@ export async function highlightElementById(
   el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
   await sleep(160);
   if (deps.showOverlay !== false) {
-    overlay.highlightElement(el, label, persistent ? 0 : 1800, persistent);
     await overlay.moveCursorToElement(el, {
       action: 'move',
       badgeText: persistent ? '等待确认' : '定位',
     });
   }
-  return { ok: true, message: `已高亮定位元素 ${describeElement(el, elementId)}。` };
+  return { ok: true, message: `已定位元素 ${describeElement(el, elementId)}。` };
 }
 
 export async function clickElementById(
@@ -109,7 +108,6 @@ export async function clickElementById(
   await sleep(60);
 
   if (deps.showOverlay !== false) {
-    overlay.highlightElement(el, reason || `正在点击 ${describeElement(el, elementId)}`);
     const pos = await overlay.moveCursorToElement(el, { action: 'click' });
     if (pos) {
       await overlay.playClickEffect(pos.x, pos.y);
@@ -184,7 +182,6 @@ export async function typeTextById(
   await sleep(50);
 
   if (deps.showOverlay !== false) {
-    overlay.highlightElement(el, options.reason || `正在输入 ${describeElement(el, elementId)}`);
     const pos = await overlay.moveCursorToElement(el, { action: 'type' });
     if (pos) {
       await overlay.playClickEffect(pos.x, pos.y);
@@ -326,7 +323,6 @@ export async function selectOptionById(
 
   el.scrollIntoView({ behavior: 'auto', block: 'center' });
   if (deps.showOverlay !== false) {
-    overlay.highlightElement(el, reason || `正在选择「${matched.textContent?.trim() || matched.value}」`);
     const pos = await overlay.moveCursorToElement(el, { action: 'select' });
     if (pos) {
       await overlay.playClickEffect(pos.x, pos.y);
@@ -456,7 +452,6 @@ export function findTextInPage(
     if (target) {
       target.el.scrollIntoView({ behavior: 'auto', block: 'center' });
       if (deps.showOverlay !== false) {
-        overlay.highlightElement(target.el, `找到匹配「${query.slice(0, 20)}」`);
         void overlay.moveCursorToElement(target.el, { action: 'find' });
       }
       scrolled = true;

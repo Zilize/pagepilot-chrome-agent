@@ -33,8 +33,6 @@ export class PageOverlay {
   private shadow: ShadowRoot | null = null;
   private frameEl: HTMLDivElement | null = null;
   private shieldEl: HTMLDivElement | null = null;
-  private highlightBox: HTMLDivElement | null = null;
-  private highlightLabel: HTMLDivElement | null = null;
   private cursorLayer: HTMLDivElement | null = null;
   private cursorEl: HTMLDivElement | null = null;
   private cursorTagEl: HTMLSpanElement | null = null;
@@ -53,12 +51,8 @@ export class PageOverlay {
   private showOverlayEnabled = true;
   private currentStatus: string | null = null;
 
-  private highlightTimer: number | null = null;
   private hintTimer: number | null = null;
   private pressTimer: number | null = null;
-  private activeTargetEl: Element | null = null;
-  private trackingRaf: number | null = null;
-  private boundSyncPosition: (() => void) | null = null;
   private boundKeydownGuard: ((e: KeyboardEvent) => void) | null = null;
 
   private cursorVisible = false;
@@ -111,39 +105,55 @@ export class PageOverlay {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       }
 
-      /* 1. Ambient Viewport Frame */
+      /* 1. ChatGPT CUA-style Inward Translucent Viewport Edge Gradient */
       .pp-frame {
         position: fixed;
         inset: 0;
         pointer-events: none;
         z-index: 1;
         opacity: 0;
-        transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+        will-change: opacity;
+        transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
         box-sizing: border-box;
       }
       .pp-frame.mode-running {
         opacity: 1;
+        background-image:
+          linear-gradient(to bottom, rgba(37, 99, 235, 0.34) 0%, rgba(59, 130, 246, 0.14) 22px, rgba(59, 130, 246, 0) 64px),
+          linear-gradient(to top, rgba(37, 99, 235, 0.34) 0%, rgba(59, 130, 246, 0.14) 22px, rgba(59, 130, 246, 0) 64px),
+          linear-gradient(to right, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.12) 20px, rgba(59, 130, 246, 0) 60px),
+          linear-gradient(to left, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.12) 20px, rgba(59, 130, 246, 0) 60px);
         box-shadow:
-          inset 0 0 0 2px rgba(24, 24, 27, 0.78),
-          inset 0 0 26px rgba(24, 24, 27, 0.11);
-        animation: pp-frame-breathe 2.6s ease-in-out infinite;
+          inset 0 0 0 2.5px rgba(59, 130, 246, 0.85),
+          inset 0 0 26px rgba(37, 99, 235, 0.24);
+        animation: pp-frame-breathe 2.8s ease-in-out infinite;
       }
       .pp-frame.mode-approval {
         opacity: 1;
+        background-image:
+          linear-gradient(to bottom, rgba(217, 119, 6, 0.38) 0%, rgba(245, 158, 11, 0.16) 22px, rgba(245, 158, 11, 0) 64px),
+          linear-gradient(to top, rgba(217, 119, 6, 0.38) 0%, rgba(245, 158, 11, 0.16) 22px, rgba(245, 158, 11, 0) 64px),
+          linear-gradient(to right, rgba(217, 119, 6, 0.34) 0%, rgba(245, 158, 11, 0.14) 20px, rgba(245, 158, 11, 0) 60px),
+          linear-gradient(to left, rgba(217, 119, 6, 0.34) 0%, rgba(245, 158, 11, 0.14) 20px, rgba(245, 158, 11, 0) 60px);
         box-shadow:
-          inset 0 0 0 2.5px rgba(217, 119, 6, 0.85),
-          inset 0 0 28px rgba(245, 158, 11, 0.16);
+          inset 0 0 0 2.5px rgba(245, 158, 11, 0.90),
+          inset 0 0 28px rgba(217, 119, 6, 0.26);
+        animation: pp-frame-approval-breathe 2.2s ease-in-out infinite;
       }
       @keyframes pp-frame-breathe {
         0%, 100% {
-          box-shadow:
-            inset 0 0 0 2px rgba(24, 24, 27, 0.52),
-            inset 0 0 18px rgba(24, 24, 27, 0.07);
+          opacity: 0.78;
         }
         50% {
-          box-shadow:
-            inset 0 0 0 2px rgba(24, 24, 27, 0.88),
-            inset 0 0 30px rgba(24, 24, 27, 0.15);
+          opacity: 1;
+        }
+      }
+      @keyframes pp-frame-approval-breathe {
+        0%, 100% {
+          opacity: 0.82;
+        }
+        50% {
+          opacity: 1;
         }
       }
 
@@ -160,55 +170,7 @@ export class PageOverlay {
         cursor: default;
       }
 
-      /* 3. Element Highlight Box */
-      .pp-highlight {
-        position: fixed;
-        z-index: 3;
-        border: 1.5px solid #18181b;
-        background: rgba(24, 24, 27, 0.045);
-        border-radius: 8px;
-        box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.09);
-        transition: opacity 160ms ease, top 140ms cubic-bezier(0.22, 1, 0.36, 1), left 140ms cubic-bezier(0.22, 1, 0.36, 1), width 140ms cubic-bezier(0.22, 1, 0.36, 1), height 140ms cubic-bezier(0.22, 1, 0.36, 1);
-        opacity: 0;
-        pointer-events: none;
-        box-sizing: border-box;
-      }
-      .pp-highlight.visible {
-        opacity: 1;
-      }
-      .pp-highlight.persistent {
-        border-color: #d97706;
-        border-width: 2px;
-        border-style: dashed;
-        background: rgba(245, 158, 11, 0.08);
-        box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
-      }
-      .pp-label {
-        position: absolute;
-        left: -1.5px;
-        top: -24px;
-        background: rgba(20, 20, 23, 0.90);
-        backdrop-filter: blur(8px);
-        color: #fafafa;
-        font-size: 10.5px;
-        font-weight: 500;
-        line-height: 1.1;
-        letter-spacing: -0.01em;
-        padding: 4px 8px;
-        border-radius: 6px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        white-space: nowrap;
-        max-width: 240px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-      }
-      .pp-highlight.persistent .pp-label {
-        background: rgba(180, 83, 9, 0.94);
-        border-color: rgba(254, 243, 199, 0.25);
-      }
-
-      /* 4. Smooth Virtual Agent Cursor */
+      /* 3. Smooth Virtual Agent Cursor (Sole Element Focus Indicator) */
       .pp-cursor-layer {
         position: fixed;
         inset: 0;
@@ -265,7 +227,7 @@ export class PageOverlay {
         width: 5px;
         height: 5px;
         border-radius: 999px;
-        background: #ffffff;
+        background: #60a5fa;
         flex-shrink: 0;
       }
       .pp-cursor.typing .pp-cursor-tag::before {
@@ -297,8 +259,8 @@ export class PageOverlay {
         margin-left: -7px;
         margin-top: -7px;
         border-radius: 999px;
-        border: 2px solid rgba(24, 24, 27, 0.85);
-        background: rgba(24, 24, 27, 0.10);
+        border: 2px solid rgba(37, 99, 235, 0.90);
+        background: rgba(59, 130, 246, 0.16);
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
         pointer-events: none;
         animation: pp-ripple-expand 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -408,8 +370,8 @@ export class PageOverlay {
         width: 7px;
         height: 7px;
         border-radius: 999px;
-        background: #fafafa;
-        box-shadow: 0 0 0 0 rgba(250, 250, 250, 0.6);
+        background: #60a5fa;
+        box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.65);
         animation: pp-pulse 1.5s infinite;
         flex-shrink: 0;
       }
@@ -471,9 +433,9 @@ export class PageOverlay {
         display: none;
       }
       @keyframes pp-pulse {
-        0% { box-shadow: 0 0 0 0 rgba(250, 250, 250, 0.55); }
-        70% { box-shadow: 0 0 0 6px rgba(250, 250, 250, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(250, 250, 250, 0); }
+        0% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.60); }
+        70% { box-shadow: 0 0 0 6px rgba(96, 165, 250, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0); }
       }
     `;
 
@@ -505,12 +467,6 @@ export class PageOverlay {
     ]) {
       shieldEl.addEventListener(evtName, blockUserEvent, { passive: false });
     }
-
-    const highlightBox = document.createElement('div');
-    highlightBox.className = 'pp-highlight';
-    const highlightLabel = document.createElement('div');
-    highlightLabel.className = 'pp-label';
-    highlightBox.appendChild(highlightLabel);
 
     const cursorLayer = document.createElement('div');
     cursorLayer.className = 'pp-cursor-layer';
@@ -601,7 +557,6 @@ export class PageOverlay {
     shadow.appendChild(style);
     shadow.appendChild(frameEl);
     shadow.appendChild(shieldEl);
-    shadow.appendChild(highlightBox);
     shadow.appendChild(cursorLayer);
     shadow.appendChild(capsuleWrap);
     document.documentElement.appendChild(host);
@@ -610,8 +565,6 @@ export class PageOverlay {
     this.shadow = shadow;
     this.frameEl = frameEl;
     this.shieldEl = shieldEl;
-    this.highlightBox = highlightBox;
-    this.highlightLabel = highlightLabel;
     this.cursorLayer = cursorLayer;
     this.cursorEl = cursorEl;
     this.cursorTagEl = cursorTagEl;
@@ -887,110 +840,17 @@ export class PageOverlay {
     }
   }
 
-  private positionHighlightBox(): boolean {
-    if (!this.activeTargetEl || !this.highlightBox || !this.highlightLabel) {
-      return false;
-    }
-    if (!this.activeTargetEl.isConnected) {
-      this.hideHighlight();
-      return false;
-    }
-
-    const rect = this.activeTargetEl.getBoundingClientRect();
-    if (rect.width <= 0 && rect.height <= 0) {
-      this.hideHighlight();
-      return false;
-    }
-
-    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
-    const pad = 3;
-    const top = Math.max(2, Math.min(vh - 6, rect.top - pad));
-    const left = Math.max(2, Math.min(vw - 6, rect.left - pad));
-    const width = Math.max(8, Math.min(vw - left - 2, rect.width + pad * 2));
-    const height = Math.max(8, Math.min(vh - top - 2, rect.height + pad * 2));
-
-    this.highlightBox.style.top = `${top}px`;
-    this.highlightBox.style.left = `${left}px`;
-    this.highlightBox.style.width = `${width}px`;
-    this.highlightBox.style.height = `${height}px`;
-
-    this.highlightLabel.style.top = top < 34 ? `${height + 6}px` : '-27px';
-    if (left > vw - 220) {
-      this.highlightLabel.style.left = 'auto';
-      this.highlightLabel.style.right = '-1.5px';
-    } else {
-      this.highlightLabel.style.left = '-1.5px';
-      this.highlightLabel.style.right = 'auto';
-    }
-    return true;
-  }
-
-  private startTracking(): void {
-    this.stopTracking();
-    const sync = () => {
-      if (this.trackingRaf !== null) return;
-      this.trackingRaf = window.requestAnimationFrame(() => {
-        this.trackingRaf = null;
-        this.positionHighlightBox();
-      });
-    };
-    this.boundSyncPosition = sync;
-    window.addEventListener('scroll', sync, { passive: true, capture: true });
-    window.addEventListener('resize', sync, { passive: true });
-  }
-
-  private stopTracking(): void {
-    if (this.trackingRaf !== null) {
-      window.cancelAnimationFrame(this.trackingRaf);
-      this.trackingRaf = null;
-    }
-    if (this.boundSyncPosition) {
-      window.removeEventListener('scroll', this.boundSyncPosition, { capture: true });
-      window.removeEventListener('resize', this.boundSyncPosition);
-      this.boundSyncPosition = null;
-    }
-  }
-
   public hideHighlight(): void {
-    if (this.highlightTimer !== null) {
-      window.clearTimeout(this.highlightTimer);
-      this.highlightTimer = null;
-    }
-    this.stopTracking();
-    this.activeTargetEl = null;
-    this.highlightBox?.classList.remove('visible', 'persistent');
+    // DOM element highlight boxes are intentionally disabled; virtual cursor serves as the visual indicator.
   }
 
   public highlightElement(
-    el: Element,
-    label: string,
-    durationMs = 1500,
-    persistent = false,
+    _el: Element,
+    _label: string,
+    _durationMs = 1500,
+    _persistent = false,
   ): void {
-    if (this.mode === 'human_takeover') return;
-    if (!this.ensureMounted() || !this.highlightBox || !this.highlightLabel) return;
-
-    this.activeTargetEl = el;
-    if (!this.positionHighlightBox()) {
-      this.activeTargetEl = null;
-      return;
-    }
-
-    this.highlightLabel.textContent = label.replace(/^PagePilot\s*[·•-]\s*/i, '');
-    this.highlightBox.classList.toggle('persistent', persistent);
-    this.highlightBox.classList.add('visible');
-    this.startTracking();
-
-    if (this.highlightTimer !== null) {
-      window.clearTimeout(this.highlightTimer);
-      this.highlightTimer = null;
-    }
-    if (!persistent && durationMs > 0) {
-      this.highlightTimer = window.setTimeout(() => {
-        this.hideHighlight();
-      }, durationMs);
-    }
+    // DOM element highlight boxes are intentionally disabled; virtual cursor serves as the visual indicator.
   }
 
   public setStatus(status: string | null, active: boolean): void {

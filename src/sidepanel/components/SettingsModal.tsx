@@ -270,10 +270,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex items-center justify-between gap-3 rounded-xl border border-[#ECECE8] bg-[#FAFAF9] px-3 py-2.5 cursor-pointer hover:border-[#DCDCD7] transition-colors">
               <div>
                 <div className="text-[12px] font-medium text-[#18181B]">
-                  页面高亮、虚拟光标与状态浮条
+                  视口接管光晕、虚拟光标与控制浮条
                 </div>
                 <div className="text-[11px] text-[#8E8E93]">
-                  执行时显示护盾边框、平滑虚拟光标与控制浮条
+                  执行时显示视口边缘半透明渐变、平滑虚拟光标与控制浮条
                 </div>
               </div>
               <span className="relative inline-flex shrink-0 items-center">
