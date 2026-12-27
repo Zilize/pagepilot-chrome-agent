@@ -20,21 +20,31 @@ export function createEmptySession(): ChatSession {
 
 export async function loadSettings(): Promise<ExtensionSettings> {
   const result = await chrome.storage.local.get(SETTINGS_KEY);
-  const raw = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
+  const raw = (result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined) ?? {};
   return {
     ...DEFAULT_SETTINGS,
-    ...(raw ?? {}),
+    provider: raw.provider ?? DEFAULT_SETTINGS.provider,
+    presetId: raw.presetId ?? DEFAULT_SETTINGS.presetId,
+    apiKey: raw.apiKey ?? DEFAULT_SETTINGS.apiKey,
+    baseURL: raw.baseURL ?? DEFAULT_SETTINGS.baseURL,
+    model: raw.model ?? DEFAULT_SETTINGS.model,
+    approvalMode: raw.approvalMode ?? DEFAULT_SETTINGS.approvalMode,
+    enableVisionFallback: raw.enableVisionFallback ?? DEFAULT_SETTINGS.enableVisionFallback,
+    showPageOverlay: raw.showPageOverlay ?? DEFAULT_SETTINGS.showPageOverlay,
   };
 }
 
 export async function saveSettings(settings: ExtensionSettings): Promise<ExtensionSettings> {
   const normalized: ExtensionSettings = {
     ...DEFAULT_SETTINGS,
-    ...settings,
+    provider: settings.provider,
+    presetId: settings.presetId,
     baseURL: settings.baseURL.trim(),
     model: settings.model.trim(),
     apiKey: settings.apiKey.trim(),
-    maxSteps: Math.max(3, Math.min(40, Math.round(settings.maxSteps || DEFAULT_SETTINGS.maxSteps))),
+    approvalMode: settings.approvalMode,
+    enableVisionFallback: Boolean(settings.enableVisionFallback),
+    showPageOverlay: Boolean(settings.showPageOverlay),
   };
   await chrome.storage.local.set({ [SETTINGS_KEY]: normalized });
   return normalized;

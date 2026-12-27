@@ -68,8 +68,7 @@ export async function testModelConnection(
     const { text } = await generateText({
       model,
       prompt: 'Reply with exactly: OK',
-      maxOutputTokens: 16,
-      temperature: 0,
+      maxOutputTokens: 256,
     });
     const latencyMs = Date.now() - start;
     return {

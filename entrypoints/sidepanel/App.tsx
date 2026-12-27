@@ -82,6 +82,7 @@ export default function App() {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
+  const testingConnRef = useRef<boolean>(false);
 
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -91,7 +92,6 @@ export default function App() {
     phase: 'idle',
     currentActionLabel: null,
     stepCount: 0,
-    maxSteps: DEFAULT_SETTINGS.maxSteps,
     pendingApproval: null,
   });
   const [activeTab, setActiveTab] = useState<ActiveTabSummary>({
@@ -174,6 +174,7 @@ export default function App() {
             break;
 
           case 'TEST_CONNECTION_RESULT':
+            testingConnRef.current = false;
             setTestingConn(false);
             setTestResult({ ok: msg.ok, message: msg.message });
             break;
@@ -187,6 +188,14 @@ export default function App() {
       port.onDisconnect.addListener(() => {
         if (portRef.current === port) {
           portRef.current = null;
+        }
+        if (testingConnRef.current) {
+          testingConnRef.current = false;
+          setTestingConn(false);
+          setTestResult({
+            ok: false,
+            message: '后台连接意外断开，请点击重试（已保留当前填写内容）。',
+          });
         }
         if (!disposed) {
           reconnectTimer = window.setTimeout(connect, 500);
@@ -723,7 +732,7 @@ export default function App() {
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B] shrink-0" />
               )}
               <span className="text-[11.5px] font-medium text-[#3F3F46] truncate">
-                {runState.stepCount > 0 ? `第 ${runState.stepCount}/${runState.maxSteps} 步 · ` : ''}
+                {runState.stepCount > 0 ? `第 ${runState.stepCount} 步 · ` : ''}
                 {runState.currentActionLabel || '执行中…'}
               </span>
             </div>
@@ -781,6 +790,14 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => sendPortMessage({ type: 'SAVE_SETTINGS', settings: next })}
         onTest={(draft) => {
+          if (!portRef.current) {
+            setTestResult({
+              ok: false,
+              message: '后台连接正在恢复，请稍后再点击测试（已保留当前填写内容）。',
+            });
+            return;
+          }
+          testingConnRef.current = true;
           setTestingConn(true);
           setTestResult(null);
           sendPortMessage({ type: 'TEST_CONNECTION', settings: draft });

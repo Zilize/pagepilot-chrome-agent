@@ -18,16 +18,16 @@ interface StepsTimelineProps {
 function StepIcon({ status }: { status: ToolStepStatus }) {
   switch (status) {
     case 'running':
-      return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#18181B]" />;
+      return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#18181B]" />;
     case 'awaiting_approval':
-      return <Shield className="h-3.5 w-3.5 shrink-0 text-[#18181B]" />;
+      return <Shield className="h-3 w-3 shrink-0 text-[#18181B]" />;
     case 'completed':
     case 'approved':
-      return <Check className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />;
+      return <Check className="h-3 w-3 shrink-0 text-[#71717A]" />;
     case 'denied':
-      return <Shield className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />;
+      return <Shield className="h-3 w-3 shrink-0 text-[#A1A1AA]" />;
     case 'error':
-      return <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#B42318]" />;
+      return <AlertCircle className="h-3 w-3 shrink-0 text-[#B42318]" />;
   }
 }
 
@@ -47,7 +47,7 @@ export const StepsTimeline: React.FC<StepsTimelineProps> = ({ steps, isStreaming
   const wasStreamingRef = useRef(isStreaming);
 
   useEffect(() => {
-    if (wasStreamingRef.current && !isStreaming && visibleSteps.length >= 5) {
+    if (wasStreamingRef.current && !isStreaming && visibleSteps.length >= 6) {
       setCollapsed(true);
     }
     wasStreamingRef.current = isStreaming;
@@ -69,84 +69,100 @@ export const StepsTimeline: React.FC<StepsTimelineProps> = ({ steps, isStreaming
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
-        className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left hover:bg-[#FAFAF9] transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-[#FAFAF9] transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           {runningStep ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#18181B]" />
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#18181B]" />
           ) : (
-            <Terminal className="h-3.5 w-3.5 shrink-0 text-[#71717A]" />
+            <Terminal className="h-3 w-3 shrink-0 text-[#8E8E93]" />
           )}
-          <span className="text-[12px] font-medium text-[#3F3F46] truncate">
+          <span className="text-[11.5px] font-medium text-[#52525B] truncate">
             {runningStep
               ? `${runningStep.label}…`
-              : isStreaming
-                ? `已执行 ${visibleSteps.length} 步操作`
-                : `已执行 ${visibleSteps.length} 步浏览器操作${errorCount > 0 ? ` · ${errorCount} 项异常` : ''}`}
+              : `执行步骤 · ${visibleSteps.length}${errorCount > 0 ? `（${errorCount} 异常）` : ''}`}
           </span>
         </div>
         {collapsed ? (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
+          <ChevronRight className="h-3 w-3 shrink-0 text-[#A1A1AA]" />
         ) : (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
+          <ChevronDown className="h-3 w-3 shrink-0 text-[#A1A1AA]" />
         )}
       </button>
 
       {!collapsed && (
-        <div className="border-t border-[#EFEFEC] divide-y divide-[#F4F4F1]">
+        <div className="border-t border-[#F0F0EC] divide-y divide-[#F5F5F2]">
           {visibleSteps.map((step) => {
             const isOpen = Boolean(expandedIds[step.id]);
             const duration = formatDuration(step.startedAt, step.finishedAt);
+            const hasInput = step.input && Object.keys(step.input).length > 0;
 
             return (
-              <div key={step.id} className="px-3.5 py-2">
+              <div key={step.id}>
                 <button
                   type="button"
                   onClick={() => toggleItem(step.id)}
-                  className="w-full flex items-start gap-2.5 text-left group cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-[#FAFAF9] transition-colors group cursor-pointer"
                 >
-                  <div className="mt-0.5">
+                  <div className="flex items-center gap-2 min-w-0">
                     <StepIcon status={step.status} />
+                    <span
+                      className={`text-[12px] truncate ${
+                        step.status === 'running' || step.status === 'awaiting_approval'
+                          ? 'font-medium text-[#18181B]'
+                          : step.status === 'error'
+                            ? 'text-[#B42318]'
+                            : 'text-[#3F3F46]'
+                      }`}
+                    >
+                      {step.label}
+                    </span>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-medium text-[#18181B]">{step.label}</span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {duration && (
-                          <span className="text-[10.5px] text-[#A1A1AA] tabular-nums">
-                            {duration}
-                          </span>
-                        )}
-                        {isOpen ? (
-                          <ChevronDown className="h-3 w-3 text-[#8E8E93]" />
-                        ) : (
-                          <ChevronRight className="h-3 w-3 text-[#D4D4CE] group-hover:text-[#71717A]" />
-                        )}
-                      </div>
-                    </div>
-                    <p className="text-[11.5px] text-[#52525B] leading-snug mt-0.5 break-words">
-                      {step.summary}
-                    </p>
-                    {step.outputSummary && step.status !== 'running' && (
-                      <p
-                        className={`text-[11px] mt-0.5 leading-snug ${
-                          step.status === 'error' ? 'text-[#B42318]' : 'text-[#8E8E93]'
-                        }`}
-                      >
-                        {step.outputSummary}
-                      </p>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {duration && (
+                      <span className="text-[10.5px] text-[#A1A1AA] tabular-nums">{duration}</span>
+                    )}
+                    {isOpen ? (
+                      <ChevronDown className="h-3 w-3 text-[#71717A]" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3 text-[#D4D4CE] group-hover:text-[#71717A] transition-colors" />
                     )}
                   </div>
                 </button>
 
                 {isOpen && (
-                  <div className="mt-2 ml-6 rounded-lg bg-[#F8F8F7] border border-[#E7E7E3] p-2.5 text-[11px] font-mono text-[#52525B] overflow-x-auto">
-                    <div className="text-[10px] uppercase tracking-wider text-[#8E8E93] mb-1">
-                      {step.toolName}
+                  <div className="mx-3 mb-2 rounded-lg bg-[#F8F8F7] border border-[#EAEAE6] p-2.5 space-y-2 text-[11px]">
+                    {step.summary && (
+                      <div>
+                        <div className="text-[10px] font-medium text-[#8E8E93] mb-0.5">操作说明</div>
+                        <div className="text-[#3F3F46] leading-snug break-words">{step.summary}</div>
+                      </div>
+                    )}
+
+                    {step.outputSummary && step.status !== 'running' && (
+                      <div>
+                        <div className="text-[10px] font-medium text-[#8E8E93] mb-0.5">执行结果</div>
+                        <div
+                          className={`leading-snug break-words ${
+                            step.status === 'error' ? 'text-[#B42318]' : 'text-[#52525B]'
+                          }`}
+                        >
+                          {step.outputSummary}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="text-[10px] font-mono text-[#8E8E93] mb-0.5">
+                        {step.toolName}
+                      </div>
+                      {hasInput && (
+                        <pre className="font-mono text-[10.5px] text-[#52525B] whitespace-pre-wrap break-all overflow-x-auto">
+                          {JSON.stringify(step.input, null, 2)}
+                        </pre>
+                      )}
                     </div>
-                    <pre className="whitespace-pre-wrap break-all">
-                      {JSON.stringify(step.input, null, 2)}
-                    </pre>
                   </div>
                 )}
               </div>

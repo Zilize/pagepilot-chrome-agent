@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Eye,
@@ -32,11 +32,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [draft, setDraft] = useState<ExtensionSettings>(settings);
   const [showKey, setShowKey] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    // Only sync saved settings into the draft when opening the modal (false -> true).
+    // Do NOT overwrite unsaved edits if background STATE_SYNC reconnects while open.
+    if (open && !wasOpenRef.current) {
       setDraft(settings);
     }
+    wasOpenRef.current = open;
   }, [open, settings]);
 
   useEffect(() => {
@@ -164,7 +168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               value={draft.model}
               onChange={(e) => setDraft({ ...draft, model: e.target.value })}
-              placeholder="例如 gpt-4o-mini / deepseek-chat"
+              placeholder="例如 gpt-6.2-sol / deepseek-flash / anthropic/claude-sonnet-5.6"
               className="w-full rounded-lg border border-[#DCDCD7] bg-white px-2.5 py-1.5 text-[12px] text-[#18181B] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:outline-none"
             />
             <div className="flex flex-wrap gap-1.5">
@@ -261,21 +265,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Max Steps & Switches */}
+          {/* Overlay & Multimodal Switches */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="font-medium text-[#3F3F46]">单次任务最大步数</span>
-              <span className="font-semibold text-[#18181B] tabular-nums">{draft.maxSteps} 步</span>
-            </div>
-            <input
-              type="range"
-              min={5}
-              max={35}
-              value={draft.maxSteps}
-              onChange={(e) => setDraft({ ...draft, maxSteps: Number(e.target.value) })}
-              className="w-full accent-[#18181B] cursor-pointer"
-            />
-
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <div>
                 <div className="text-[12px] font-medium text-[#18181B]">页面高亮与状态浮条</div>

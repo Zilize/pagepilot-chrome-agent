@@ -215,6 +215,13 @@ function createMockOpenAIServer(appUrl) {
 
       // Non-streaming connection test
       if (!payload.stream) {
+        if (payload.model === 'blocked-model-test') {
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({
+            error: { message: 'Model blocked by guardrail: 1 endpoint excluded' },
+          }));
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({
           id: 'chatcmpl-test',
@@ -484,8 +491,34 @@ async function main() {
 
     // Open Settings Modal, configure Mock OpenAI server, test connection, save
     await sp.getByTitle('模型与安全设置').click();
+    // Verify maxSteps slider is removed
+    if (await sp.getByText('单次任务最大步数').count() !== 0) {
+      throw new Error('Expected 单次任务最大步数 to be removed from SettingsModal');
+    }
+    // Verify updated DeepSeek preset uses deepseek-flash
+    await sp.locator('select').selectOption('deepseek');
+    const dsModel = await sp.locator('input[type="text"]').inputValue();
+    if (dsModel !== 'deepseek-flash') {
+      throw new Error(`Expected DeepSeek default model to be deepseek-flash, got ${dsModel}`);
+    }
+    await sp.locator('select').selectOption('openai-compat');
+
+    // Verify failed connection test does NOT clear unsaved form inputs
     await sp.locator('input[type="url"]').fill(mockLlm.url);
     await sp.locator('input[type="password"]').fill('test-key-123');
+    await sp.locator('input[type="text"]').fill('blocked-model-test');
+    await sp.getByRole('button', { name: '测试模型连通性' }).click();
+    await sp.getByText('连接失败').waitFor({ timeout: 10000 });
+    const keptUrl = await sp.locator('input[type="url"]').inputValue();
+    const keptKey = await sp.locator('input[type="password"]').inputValue();
+    const keptModel = await sp.locator('input[type="text"]').inputValue();
+    if (keptUrl !== mockLlm.url || keptKey !== 'test-key-123' || keptModel !== 'blocked-model-test') {
+      throw new Error(`Settings form cleared after failed test: url=${keptUrl} key=${keptKey} model=${keptModel}`);
+    }
+    console.log('[PASS] Failed connection test preserves all unsaved form fields.');
+
+    // Switch to valid model and confirm test succeeds
+    await sp.locator('input[type="text"]').fill('gpt-6.2-sol');
     await sp.getByRole('button', { name: '测试模型连通性' }).click();
     await sp.getByText('连接成功').waitFor({ timeout: 10000 });
     console.log('[PASS] Settings & model connection test succeeded.');
@@ -511,7 +544,15 @@ async function main() {
     // Wait for Approval Card triggered by Ask Mode on submit button!
     await sp.getByText('需要你的确认').waitFor({ timeout: 20000 });
     console.log('[PASS] Scenario 2a: Plan Card + Multi-step DOM actions + Ask Mode Approval Card triggered!');
+    // Verify minimalist StepsTimeline: details hidden by default, shown on click
+    if (await sp.getByText('操作说明').count() !== 0) {
+      throw new Error('Expected tool step details to stay collapsed by default');
+    }
     await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '03-approval-card.png') });
+    await sp.getByRole('button', { name: /填写文本/ }).first().click();
+    await sp.getByText('操作说明').waitFor({ timeout: 5000 });
+    console.log('[PASS] Minimalist StepsTimeline expands step details cleanly on click.');
+    await sp.screenshot({ path: path.join(SCREENSHOT_DIR, '03c-step-expanded.png') });
     await appPage.bringToFront();
     await appPage.waitForTimeout(250);
     await appPage.screenshot({ path: path.join(SCREENSHOT_DIR, '03b-webpage-approval-highlight.png') });

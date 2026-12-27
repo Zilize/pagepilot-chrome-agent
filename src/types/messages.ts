@@ -12,7 +12,6 @@ export interface ExtensionSettings {
   model: string;
   approvalMode: ApprovalMode;
   enableVisionFallback: boolean;
-  maxSteps: number;
   showPageOverlay: boolean;
 }
 
@@ -110,7 +109,6 @@ export interface ActiveRunState {
   phase: RunPhase;
   currentActionLabel: string | null;
   stepCount: number;
-  maxSteps: number;
   pendingApproval: PendingApproval | null;
 }
 

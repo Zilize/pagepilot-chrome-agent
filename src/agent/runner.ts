@@ -1,6 +1,5 @@
 import {
   experimental_createSteering,
-  isStepCount,
   streamText,
   type ModelMessage,
   type ToolApprovalResponse,
@@ -55,7 +54,6 @@ export class AgentRunner {
     phase: 'idle',
     currentActionLabel: null,
     stepCount: 0,
-    maxSteps: 18,
     pendingApproval: null,
   };
 
@@ -262,7 +260,6 @@ export class AgentRunner {
     if (!exec) return;
 
     const { session, assistantMsg, settings } = exec;
-    const remainingSteps = Math.max(1, settings.maxSteps - exec.stepsUsed);
 
     const abortController = new AbortController();
     const steering = experimental_createSteering();
@@ -274,7 +271,6 @@ export class AgentRunner {
       phase: 'running',
       currentActionLabel: '正在思考…',
       stepCount: exec.stepsUsed,
-      maxSteps: settings.maxSteps,
       pendingApproval: null,
     });
 
@@ -307,7 +303,7 @@ export class AgentRunner {
         system,
         messages: compactAgentMessages(session.modelMessages),
         tools,
-        stopWhen: isStepCount(remainingSteps),
+        stopWhen: () => false,
         abortSignal: abortController.signal,
         experimental_steering: steering,
         prepareStep: async ({ messages }) => {
@@ -523,16 +519,6 @@ export class AgentRunner {
         });
         this.emitSession(session);
         return;
-      }
-
-      if (stoppedBy === 'stop-condition' && !assistantMsg.outcome) {
-        assistantMsg.outcome = {
-          status: 'partial',
-          summary: `已达到单次任务最大步数上限（${settings.maxSteps} 步），任务已安全暂停。`,
-          verification: '达到预设的最大步数保护条件，如需继续请发送“继续执行”。',
-          highlights: [],
-          reportedAt: Date.now(),
-        };
       }
 
       assistantMsg.isStreaming = false;
