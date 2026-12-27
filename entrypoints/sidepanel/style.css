@@ -19,14 +19,35 @@
 }
 
 :root {
-  --pp-bg: #F8F8F7;
+  /* Finalized v0.2 bright luminous achromatic palette */
+  --pp-bg: #FFFFFF;
   --pp-surface: #FFFFFF;
-  --pp-subtle: #F2F2EF;
-  --pp-border: #E7E7E3;
-  --pp-border-strong: #D4D4CE;
-  --pp-ink: #18181B;
+  --pp-subtle: #F7F7F8;
+  --pp-hover: #F9F9FA;
+  --pp-border: #ECECEE;
+  --pp-border-strong: #DCDDE2;
+  --pp-ink: #111113;
   --pp-ink-secondary: #52525B;
-  --pp-ink-muted: #8E8E93;
+  --pp-ink-muted: #8E8E98;
+  --pp-accent: #141416;
+  --pp-accent-hover: #2C2C30;
+  --pp-accent-fg: #FFFFFF;
+  --pp-user-bubble-bg: #F4F4F6;
+  --pp-user-bubble-border: #EFEFF2;
+
+  /* Pure-hue high-lightness restrained semantic micro-accents */
+  --pp-success: #15803D;
+  --pp-success-bg: #F2FBF5;
+  --pp-success-border: #D3F0DD;
+  --pp-warn: #C27803;
+  --pp-warn-bg: #FFFBF0;
+  --pp-warn-border: #F7E3B5;
+  --pp-error: #DC2626;
+  --pp-error-bg: #FFF5F5;
+  --pp-error-border: #FAD5D5;
+
+  --pp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
   --pp-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter Variable",
     "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC",
     "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -86,19 +107,19 @@ pre {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(24, 24, 27, 0.14);
+  background: rgba(17, 17, 19, 0.12);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(24, 24, 27, 0.28);
+  background: rgba(17, 17, 19, 0.24);
 }
 
-/* Subtle editorial micro-animations */
+/* Smooth editorial motion system */
 @keyframes pp-fade-up {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -109,18 +130,18 @@ pre {
 @keyframes pp-scale-in {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.965) translateY(4px);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
 @keyframes pp-slide-in-left {
   from {
     opacity: 0;
-    transform: translateX(-14px);
+    transform: translateX(-16px);
   }
   to {
     opacity: 1;
@@ -129,15 +150,106 @@ pre {
 }
 
 .pp-animate-in {
-  animation: pp-fade-up 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pp-fade-up 200ms var(--pp-ease) both;
 }
 
 .pp-modal-in {
-  animation: pp-scale-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pp-scale-in 200ms var(--pp-ease) both;
 }
 
 .pp-drawer-in {
-  animation: pp-slide-in-left 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pp-slide-in-left 220ms var(--pp-ease) both;
+}
+
+/* CSS-grid 0fr <-> 1fr fluid collapsible transition */
+.pp-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms var(--pp-ease),
+    opacity 190ms ease;
+}
+
+.pp-collapsible[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.pp-collapsible-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Smoothly rotating chevrons */
+.pp-chevron {
+  transition: transform 220ms var(--pp-ease), color 150ms ease;
+}
+
+/* Tactile button micro-feedback */
+.pp-interactive {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 180ms ease,
+    opacity 150ms ease,
+    transform 130ms var(--pp-ease);
+}
+
+.pp-interactive:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Gentle card hover elevation */
+.pp-card-hover {
+  transition:
+    border-color 180ms ease,
+    box-shadow 200ms var(--pp-ease),
+    background-color 160ms ease,
+    transform 180ms var(--pp-ease);
+}
+
+.pp-card-hover:hover {
+  border-color: var(--pp-border-strong);
+  box-shadow: 0 3px 12px rgba(17, 17, 19, 0.045);
+  transform: translateY(-0.5px);
+}
+
+/* Smooth modal & drawer enter/exit transitions */
+.pp-backdrop {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.pp-backdrop[data-visible="true"] {
+  opacity: 1;
+}
+
+.pp-modal-panel {
+  opacity: 0;
+  transform: scale(0.965) translateY(6px);
+  transition:
+    opacity 200ms var(--pp-ease),
+    transform 220ms var(--pp-ease);
+}
+
+.pp-modal-panel[data-visible="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.pp-drawer-panel {
+  opacity: 0;
+  transform: translateX(-18px);
+  transition:
+    opacity 200ms ease,
+    transform 240ms var(--pp-ease);
+}
+
+.pp-drawer-panel[data-visible="true"] {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -146,13 +258,22 @@ pre {
   .pp-drawer-in {
     animation: none;
   }
+  .pp-collapsible,
+  .pp-chevron,
+  .pp-interactive,
+  .pp-card-hover,
+  .pp-backdrop,
+  .pp-modal-panel,
+  .pp-drawer-panel {
+    transition: none;
+  }
 }
 
 /* Editorial monochrome Markdown typography */
 .pp-markdown {
   font-size: 13.75px;
   line-height: 1.72;
-  color: #1D1D1F;
+  color: #18181B;
   word-break: break-word;
   letter-spacing: 0.004em;
 }
@@ -217,15 +338,15 @@ pre {
 .pp-markdown code {
   font-family: var(--pp-font-mono);
   font-size: 12.25px;
-  background: #EFEFEC;
-  color: #18181B;
+  background: #F4F4F6;
+  color: #111113;
   padding: 1.5px 5px;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 
 .pp-markdown pre {
-  background: #18181B;
-  color: #F4F4F5;
+  background: #141416;
+  color: #F4F4F6;
   padding: 11px 13px;
   border-radius: 10px;
   overflow-x: auto;
@@ -247,30 +368,31 @@ pre {
 
 .pp-markdown th,
 .pp-markdown td {
-  border: 1px solid #E7E7E3;
+  border: 1px solid #ECECEE;
   padding: 6px 9px;
   text-align: left;
 }
 
 .pp-markdown th {
-  background: #F4F4F1;
+  background: #F7F7F8;
   font-weight: 600;
-  color: #18181B;
+  color: #111113;
 }
 
 .pp-markdown a {
-  color: #18181B;
+  color: #111113;
   text-decoration: underline;
-  text-decoration-color: #A1A1AA;
+  text-decoration-color: #B8B8C2;
   text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
 }
 
 .pp-markdown a:hover {
-  text-decoration-color: #18181B;
+  text-decoration-color: #111113;
 }
 
 .pp-markdown blockquote {
-  border-left: 2px solid #D4D4CE;
+  border-left: 2px solid #DCDDE2;
   padding-left: 11px;
   color: #52525B;
   margin: 0.5rem 0;

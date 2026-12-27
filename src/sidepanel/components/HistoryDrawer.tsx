@@ -47,20 +47,20 @@ function getRunBadge(phase: RunPhase): {
     case 'stopping':
       return {
         label: phase === 'stopping' ? '停止中' : '运行中',
-        badgeClass: 'bg-[#18181B] text-[#FAFAFA]',
-        icon: <Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin text-[#18181B]" />,
+        badgeClass: 'bg-[#141416] text-white',
+        icon: <Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin text-[#111113]" />,
       };
     case 'awaiting_approval':
       return {
         label: '待确认',
-        badgeClass: 'bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]/30',
-        icon: <Shield className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#D97706]" />,
+        badgeClass: 'bg-[#FFFBF0] text-[#C27803] border border-[#F7E3B5]',
+        icon: <Shield className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#C27803]" />,
       };
     case 'human_takeover':
       return {
         label: '接管中',
-        badgeClass: 'bg-[#ECFDF5] text-[#047857] border border-[#10B981]/30',
-        icon: <Hand className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#059669]" />,
+        badgeClass: 'bg-[#F2FBF5] text-[#15803D] border border-[#D3F0DD]',
+        icon: <Hand className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#15803D]" />,
       };
     default:
       return null;
@@ -78,11 +78,36 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
   onRename,
   onDelete,
 }) => {
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(open);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const editInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Smooth drawer enter/exit transitions
+  useEffect(() => {
+    let raf1 = 0;
+    let raf2 = 0;
+    let timer = 0;
+
+    if (open) {
+      setMounted(true);
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => setVisible(true));
+      });
+    } else {
+      setVisible(false);
+      timer = window.setTimeout(() => setMounted(false), 240);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(timer);
+    };
+  }, [open]);
 
   // Reset transient drawer states whenever the drawer closes
   useEffect(() => {
@@ -128,7 +153,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
     [sessions, searchQuery],
   );
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const startRename = (session: ChatSession) => {
     setConfirmDeleteId(null);
@@ -163,11 +188,17 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex bg-black/25 backdrop-blur-[1px]">
-      <div className="pp-drawer-in w-[296px] max-w-[88vw] h-full bg-[#F8F8F7] border-r border-[#E5E5E0] shadow-2xl flex flex-col">
+    <div
+      data-visible={visible ? 'true' : 'false'}
+      className="pp-backdrop fixed inset-0 z-40 flex bg-black/20 backdrop-blur-[2px]"
+    >
+      <div
+        data-visible={visible ? 'true' : 'false'}
+        className="pp-drawer-panel w-[296px] max-w-[88vw] h-full bg-white border-r border-[#ECECEE] shadow-[8px_0_32px_rgba(17,17,19,0.08)] flex flex-col"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-3.5 py-3 border-b border-[#EAEAE6]">
-          <span className="text-[12.5px] font-semibold text-[#18181B] tracking-[-0.01em]">
+        <div className="flex items-center justify-between px-3.5 py-3 border-b border-[#ECECEE]">
+          <span className="text-[12.5px] font-semibold text-[#111113] tracking-[-0.01em]">
             历史会话
           </span>
           <div className="flex items-center gap-1.5">
@@ -177,7 +208,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                 onCreate();
                 onClose();
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#18181B] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2E2E32] transition-colors cursor-pointer"
+              className="pp-interactive inline-flex items-center gap-1 rounded-lg bg-[#141416] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
             >
               <Plus className="h-3 w-3" />
               新对话
@@ -186,7 +217,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
               type="button"
               onClick={onClose}
               title="关闭（Esc）"
-              className="rounded-lg p-1 text-[#8E8E93] hover:bg-[#ECECE8] hover:text-[#18181B] cursor-pointer"
+              className="pp-interactive rounded-lg p-1 text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -195,8 +226,8 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
 
         {/* Search Input */}
         <div className="px-2.5 pt-2.5 pb-1.5">
-          <div className="flex items-center gap-1.5 rounded-lg border border-[#E5E5E0] bg-white px-2.5 py-1.5 focus-within:border-[#18181B] transition-colors">
-            <Search className="h-3.5 w-3.5 text-[#8E8E93] shrink-0" />
+          <div className="flex items-center gap-1.5 rounded-xl border border-[#DCDDE2] bg-white px-2.5 py-1.5 focus-within:border-[#141416] focus-within:ring-2 focus-within:ring-[#141416]/8 transition-all">
+            <Search className="h-3.5 w-3.5 text-[#8E8E98] shrink-0" />
             <input
               type="text"
               value={searchQuery}
@@ -205,14 +236,14 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                 setConfirmDeleteId(null);
               }}
               placeholder="搜索标题或对话内容…"
-              className="min-w-0 flex-1 bg-transparent text-[11.5px] text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[11.5px] text-[#111113] placeholder:text-[#A1A1AA] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 title="清空搜索"
-                className="rounded p-0.5 text-[#8E8E93] hover:bg-[#EFEFEC] hover:text-[#18181B] cursor-pointer"
+                className="pp-interactive rounded p-0.5 text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -224,12 +255,12 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
         <div className="flex-1 overflow-y-auto px-2 py-1 space-y-1">
           {filteredSessions.length === 0 ? (
             <div className="px-3 py-8 text-center space-y-2">
-              <div className="text-[12px] text-[#71717A]">未找到匹配的会话</div>
+              <div className="text-[12px] text-[#8E8E98]">未找到匹配的会话</div>
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="rounded-md border border-[#DCDCD7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#18181B] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+                  className="pp-interactive rounded-lg border border-[#DCDDE2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111113] hover:bg-[#F7F7F8] cursor-pointer"
                 >
                   清除搜索
                 </button>
@@ -248,10 +279,10 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                   key={s.id}
                   className={`group rounded-xl px-2.5 py-2 transition-all ${
                     isConfirmingDelete
-                      ? 'bg-[#FAF2F2] border border-[#B42318]/30'
+                      ? 'bg-[#FFF5F5] border border-[#FAD5D5]'
                       : active
-                        ? 'bg-white border border-[#DCDCD7] shadow-[0_1px_4px_rgba(0,0,0,0.04)]'
-                        : 'hover:bg-[#EFEFEC] border border-transparent'
+                        ? 'bg-[#F7F7F8] border border-[#DCDDE2] shadow-[0_1px_3px_rgba(17,17,19,0.03)]'
+                        : 'hover:bg-[#F7F7F8] border border-transparent'
                   }`}
                 >
                   {isEditing ? (
@@ -273,14 +304,14 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                           }
                         }}
                         onBlur={commitRename}
-                        className="min-w-0 flex-1 rounded-md border border-[#18181B] bg-white px-2 py-1 text-[12px] font-medium text-[#18181B] focus:outline-none"
+                        className="min-w-0 flex-1 rounded-lg border border-[#141416] bg-white px-2 py-1 text-[12px] font-medium text-[#111113] focus:outline-none focus:ring-2 focus:ring-[#141416]/8"
                       />
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={commitRename}
                         title="保存名称"
-                        className="rounded-md bg-[#18181B] p-1 text-white hover:bg-[#2E2E32] cursor-pointer"
+                        className="pp-interactive rounded-lg bg-[#141416] p-1 text-white hover:bg-[#2C2C30] cursor-pointer"
                       >
                         <Check className="h-3 w-3" />
                       </button>
@@ -289,7 +320,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={cancelRename}
                         title="取消"
-                        className="rounded-md p-1 text-[#71717A] hover:bg-[#E7E7E3] hover:text-[#18181B] cursor-pointer"
+                        className="pp-interactive rounded-lg p-1 text-[#8E8E98] hover:bg-[#EFEFF2] hover:text-[#111113] cursor-pointer"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -314,7 +345,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                           ) : (
                             <MessageSquare
                               className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
-                                active ? 'text-[#18181B]' : 'text-[#A1A1AA]'
+                                active ? 'text-[#111113]' : 'text-[#A1A1AA]'
                               }`}
                             />
                           )}
@@ -323,7 +354,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                               <span
                                 className={`text-[12px] truncate ${
                                   active
-                                    ? 'font-semibold text-[#18181B]'
+                                    ? 'font-semibold text-[#111113]'
                                     : 'font-medium text-[#52525B]'
                                 }`}
                               >
@@ -337,7 +368,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10.5px] text-[#8E8E93] mt-0.5 tabular-nums">
+                            <div className="text-[10.5px] text-[#8E8E98] mt-0.5 tabular-nums">
                               {s.messages.length} 条消息 · {formatTime(s.updatedAt)}
                             </div>
                           </div>
@@ -351,7 +382,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                                 e.stopPropagation();
                                 startRename(s);
                               }}
-                              className="rounded-md p-1 text-[#8E8E93] hover:bg-[#E7E7E3] hover:text-[#18181B] cursor-pointer"
+                              className="pp-interactive rounded-md p-1 text-[#8E8E98] hover:bg-[#EFEFF2] hover:text-[#111113] cursor-pointer"
                               title="重命名会话"
                             >
                               <Pencil className="h-3 w-3" />
@@ -362,7 +393,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                                 e.stopPropagation();
                                 requestDelete(s.id);
                               }}
-                              className="rounded-md p-1 text-[#8E8E93] hover:bg-[#F3E2E2] hover:text-[#B42318] cursor-pointer"
+                              className="pp-interactive rounded-md p-1 text-[#8E8E98] hover:bg-[#FFF5F5] hover:text-[#DC2626] cursor-pointer"
                               title="删除会话"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -372,22 +403,22 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                       </div>
 
                       {isConfirmingDelete && (
-                        <div className="mt-2 pt-2 border-t border-[#B42318]/15 flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-[#B42318] font-medium leading-snug">
+                        <div className="pp-animate-in mt-2 pt-2 border-t border-[#FAD5D5] flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#DC2626] font-medium leading-snug">
                             {isRunning ? '将停止运行中任务并删除？' : '确认删除此会话？'}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#52525B] hover:bg-[#F2F2EF] cursor-pointer"
+                              className="pp-interactive rounded-md border border-[#DCDDE2] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#52525B] hover:bg-[#F7F7F8] cursor-pointer"
                             >
                               取消
                             </button>
                             <button
                               type="button"
                               onClick={() => confirmDelete(s.id)}
-                              className="rounded-md bg-[#B42318] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#991B1B] cursor-pointer"
+                              className="pp-interactive rounded-md bg-[#DC2626] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#B91C1C] cursor-pointer"
                             >
                               删除
                             </button>
@@ -403,7 +434,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
         </div>
 
         {/* Footer Meta */}
-        <div className="px-3.5 py-2 border-t border-[#EAEAE6] flex items-center justify-between text-[10.5px] text-[#8E8E93] tabular-nums">
+        <div className="px-3.5 py-2 border-t border-[#ECECEE] bg-[#F7F7F8] flex items-center justify-between text-[10.5px] text-[#8E8E98] tabular-nums">
           <span>
             {searchQuery.trim()
               ? `匹配 ${filteredSessions.length} / 共 ${sessions.length} 条`

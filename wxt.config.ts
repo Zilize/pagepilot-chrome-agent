@@ -7,10 +7,10 @@ export default defineConfig({
     plugins: [tailwindcss()],
   }),
   manifest: {
-    name: 'PagePilot — Browser Agent',
+    name: 'PagePilot',
     description:
       'Chrome Side Panel AI Browser Agent: converse naturally, inspect pages, and execute multi-step browser tasks with clear visibility and control.',
-    version: '0.1.7',
+    version: '0.1.9',
     permissions: [
       'sidePanel',
       'tabs',
@@ -20,7 +20,7 @@ export default defineConfig({
     ],
     host_permissions: ['<all_urls>'],
     action: {
-      default_title: 'Open PagePilot Side Panel',
+      default_title: 'PagePilot',
     },
     side_panel: {
       default_path: 'sidepanel.html',

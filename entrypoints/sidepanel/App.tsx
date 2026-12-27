@@ -69,15 +69,6 @@ const QUICK_PROMPTS = [
   },
 ];
 
-function extractHost(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname || url;
-  } catch {
-    return url;
-  }
-}
-
 const MARKDOWN_COMPONENTS = {
   a: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a
@@ -279,6 +270,16 @@ export default function App() {
     return sessions.find((s) => s.id === runState.sessionId) ?? null;
   }, [runState.sessionId, runState.phase, activeSession?.id, sessions]);
 
+  const showControlledTabBanner =
+    runState.phase !== 'idle' &&
+    runState.controlledTabId !== null &&
+    activeTab.id !== null &&
+    activeTab.id !== runState.controlledTabId;
+
+  const showRestrictedBanner = !activeTab.injectable && Boolean(activeTab.restrictedReason);
+  const hasTopNotice =
+    showRestrictedBanner || showControlledTabBanner || Boolean(otherRunningSession) || Boolean(toast);
+
   const currentPreset = findPreset(settings.presetId);
   const needsConfig = currentPreset.requiresApiKey && !settings.apiKey.trim();
 
@@ -316,18 +317,21 @@ export default function App() {
     bottomRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [activeSessionId]);
 
-  const handleCopyMessage = useCallback(async (msgId: string, text: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedMsgId(msgId);
-      window.setTimeout(() => {
-        setCopiedMsgId((cur) => (cur === msgId ? null : cur));
-      }, 1800);
-    } catch {
-      showToast('复制失败，请手动选中文本复制。');
-    }
-  }, [showToast]);
+  const handleCopyMessage = useCallback(
+    async (msgId: string, text: string) => {
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedMsgId(msgId);
+        window.setTimeout(() => {
+          setCopiedMsgId((cur) => (cur === msgId ? null : cur));
+        }, 1800);
+      } catch {
+        showToast('复制失败，请手动选中文本复制。');
+      }
+    },
+    [showToast],
+  );
 
   const handleSubmit = (overridePrompt?: string) => {
     const text = (overridePrompt ?? input).trim();
@@ -389,124 +393,24 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-full flex flex-col bg-[#F8F8F7] text-[#18181B] overflow-hidden">
-      {/* Minimal Flat Header */}
-      <header className="shrink-0 bg-[#F8F8F7]/95 backdrop-blur-sm border-b border-[#E7E7E2] px-3.5 pt-2.5 pb-2 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="h-6 w-6 rounded-lg bg-[#18181B] shadow-[0_1px_3px_rgba(0,0,0,0.18)] flex items-center justify-center shrink-0">
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
-              >
-                <path d="M13.5 2.5L2.5 7.2L7.4 8.6L13.5 2.5Z" fill="#FAFAFA" />
-                <path d="M13.5 2.5L7.4 8.6L8.8 13.5L13.5 2.5Z" fill="#B4B4BA" />
-              </svg>
+    <div className="h-screen w-full flex flex-col bg-white text-[#111113] overflow-hidden">
+      {/* Conditional Lightweight Top Notices (No duplicate inner title bar) */}
+      {hasTopNotice && (
+        <div className="shrink-0 px-3.5 pt-2.5 space-y-1.5">
+          {showRestrictedBanner && (
+            <div className="pp-animate-in rounded-xl bg-[#F7F7F8] border border-[#ECECEE] px-3 py-1.5 text-[11px] text-[#52525B] leading-snug">
+              {activeTab.restrictedReason}（仍可进行普通对话）
             </div>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#18181B]">
-                PagePilot
-              </span>
-              <span className="rounded-md bg-[#EFEFEC] border border-[#E4E4DF] px-1.5 py-0.5 text-[10.5px] font-mono text-[#52525B] truncate max-w-[132px] leading-none">
-                {settings.model || '未配置'}
-              </span>
-            </div>
-          </div>
+          )}
 
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                sendPortMessage({ type: 'CREATE_SESSION' });
-                window.setTimeout(() => textareaRef.current?.focus(), 0);
-              }}
-              title="新建对话"
-              className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              title="历史会话"
-              className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
-            >
-              <History className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTestResult(null);
-                setSettingsOpen(true);
-              }}
-              title="模型与安全设置"
-              className={`rounded-lg p-1.5 transition-colors cursor-pointer ${
-                needsConfig
-                  ? 'bg-[#18181B] text-white hover:bg-[#2E2E32]'
-                  : 'text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B]'
-              }`}
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Slim Integrated Tab Context Strip */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => sendPortMessage({ type: 'REFRESH_ACTIVE_TAB' })}
-            className="flex items-center gap-1.5 min-w-0 text-left rounded-full bg-white/80 border border-[#E7E7E2] px-2 py-0.5 hover:border-[#D4D4CE] hover:bg-white transition-colors cursor-pointer"
-            title={`${activeTab.url || activeTab.title}\n点击刷新当前标签页状态`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                activeTab.injectable ? 'bg-[#10B981]' : 'bg-[#A1A1AA]'
-              }`}
-            />
-            <span className="text-[11px] text-[#52525B] truncate">
-              {activeTab.title || extractHost(activeTab.url) || '未检测网页'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleApprovalModeQuick}
-            title="点击切换敏感操作确认模式（Ask / Auto）"
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium shrink-0 transition-colors cursor-pointer ${
-              settings.approvalMode === 'ask'
-                ? 'border-[#E2E2DD] bg-white text-[#27272A] hover:border-[#D4D4CE]'
-                : 'border-[#18181B] bg-[#18181B] text-white hover:bg-[#2E2E32]'
-            }`}
-          >
-            <Shield
-              className={`h-3 w-3 ${
-                settings.approvalMode === 'ask' ? 'text-[#52525B]' : 'text-[#FAFAFA]'
-              }`}
-            />
-            {settings.approvalMode === 'ask' ? 'Ask' : 'Auto'}
-          </button>
-        </div>
-
-        {!activeTab.injectable && activeTab.restrictedReason && (
-          <div className="rounded-lg bg-[#EFEFEC] px-2.5 py-1.5 text-[11px] text-[#52525B] leading-snug">
-            {activeTab.restrictedReason}（仍可进行普通对话）
-          </div>
-        )}
-
-        {runState.phase !== 'idle' &&
-          runState.controlledTabId !== null &&
-          activeTab.id !== null &&
-          activeTab.id !== runState.controlledTabId && (
+          {showControlledTabBanner && (
             <button
               type="button"
               onClick={() => sendPortMessage({ type: 'FOCUS_CONTROLLED_TAB' })}
-              className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#DCDCD7] bg-white px-2.5 py-1.5 text-[11px] text-[#18181B] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
+              className="pp-animate-in pp-interactive w-full flex items-center justify-between gap-2 rounded-xl border border-[#ECECEE] bg-[#F7F7F8] px-3 py-1.5 text-[11px] text-[#111113] hover:bg-[#EFEFF2] cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#18181B] shrink-0" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#141416] shrink-0" />
                 <span className="truncate">
                   {runState.phase === 'human_takeover'
                     ? '接管中的任务在另一标签页'
@@ -517,36 +421,36 @@ export default function App() {
             </button>
           )}
 
-        {otherRunningSession && (
-          <button
-            type="button"
-            onClick={() =>
-              sendPortMessage({ type: 'SELECT_SESSION', sessionId: otherRunningSession.id })
-            }
-            className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#18181B] px-2.5 py-1.5 text-[11px] text-[#FAFAFA] hover:bg-[#2E2E32] transition-colors cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-              <Loader2 className="h-3 w-3 animate-spin shrink-0" />
-              <span className="truncate">
-                会话「{otherRunningSession.title}」正在运行
+          {otherRunningSession && (
+            <button
+              type="button"
+              onClick={() =>
+                sendPortMessage({ type: 'SELECT_SESSION', sessionId: otherRunningSession.id })
+              }
+              className="pp-animate-in pp-interactive w-full flex items-center justify-between gap-2 rounded-xl bg-[#141416] px-3 py-1.5 text-[11px] text-white hover:bg-[#2C2C30] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                <span className="truncate">
+                  会话「{otherRunningSession.title}」正在运行
+                </span>
               </span>
-            </span>
-            <span className="shrink-0 text-[#D4D4D8]">查看 →</span>
-          </button>
-        )}
-      </header>
+              <span className="shrink-0 text-[#D4D4D8]">查看 →</span>
+            </button>
+          )}
 
-      {/* Quiet Dark Toast */}
-      {toast && (
-        <div className="mx-3.5 mt-2 rounded-xl bg-[#18181B] px-3 py-2 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-2">
-          <span>{toast}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-[#A1A1AA] hover:text-white text-[11px] cursor-pointer"
-          >
-            关闭
-          </button>
+          {toast && (
+            <div className="pp-animate-in rounded-xl bg-[#141416] px-3 py-2 text-[12px] text-white flex items-center justify-between gap-2 shadow-[0_6px_20px_rgba(17,17,19,0.12)]">
+              <span>{toast}</span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="text-[#A1A1AA] hover:text-white text-[11px] cursor-pointer shrink-0"
+              >
+                关闭
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -557,14 +461,14 @@ export default function App() {
         className="relative flex-1 overflow-y-auto px-3.5 py-4 space-y-5"
       >
         {!activeSession || activeSession.messages.length === 0 ? (
-          <div className="pt-5 space-y-5 pp-animate-in">
+          <div className="pt-4 space-y-5 pp-animate-in">
             {needsConfig && (
-              <div className="rounded-xl border border-[#DCDCD7] bg-white p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3">
+              <div className="pp-card-hover rounded-xl border border-[#ECECEE] bg-[#F7F7F8] p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold text-[#18181B]">
+                  <div className="text-[12.5px] font-semibold text-[#111113]">
                     配置模型以开始使用
                   </div>
-                  <p className="text-[11.5px] text-[#71717A] mt-0.5 leading-snug">
+                  <p className="text-[11.5px] text-[#52525B] mt-0.5 leading-snug">
                     支持 OpenAI 兼容接口、Anthropic、Gemini 与本地 Ollama
                   </p>
                 </div>
@@ -574,7 +478,7 @@ export default function App() {
                     setTestResult(null);
                     setSettingsOpen(true);
                   }}
-                  className="shrink-0 rounded-lg bg-[#18181B] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2E2E32] transition-colors cursor-pointer"
+                  className="pp-interactive shrink-0 rounded-lg bg-[#141416] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
                 >
                   前往设置
                 </button>
@@ -582,10 +486,10 @@ export default function App() {
             )}
 
             <div className="px-0.5 space-y-1.5">
-              <h1 className="text-[19px] font-semibold tracking-[-0.03em] text-[#18181B] leading-snug">
+              <h1 className="text-[19px] font-semibold tracking-[-0.03em] text-[#111113] leading-snug">
                 你想在浏览器里完成什么？
               </h1>
-              <p className="text-[12.5px] text-[#71717A] leading-relaxed">
+              <p className="text-[12.5px] text-[#52525B] leading-relaxed">
                 直接对话问答，或交给我一个多步网页任务。我会先列出计划、实时呈现每一步操作，并在结束后核验真实结果。
               </p>
             </div>
@@ -598,38 +502,38 @@ export default function App() {
                     key={item.title}
                     type="button"
                     onClick={() => handleSubmit(item.prompt)}
-                    className="group w-full flex items-center justify-between gap-3 rounded-xl border border-[#E7E7E2] bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:border-[#CFCFC8] hover:shadow-[0_3px_10px_rgba(0,0,0,0.04)] transition-all cursor-pointer"
+                    className="pp-card-hover pp-interactive group w-full flex items-center justify-between gap-3 rounded-xl border border-[#ECECEE] bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(17,17,19,0.02)] cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5F5F2] border border-[#EAEAE6] text-[#52525B] group-hover:bg-[#18181B] group-hover:border-[#18181B] group-hover:text-white transition-colors">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F7F8] border border-[#ECECEE] text-[#52525B] group-hover:bg-[#141416] group-hover:border-[#141416] group-hover:text-white transition-colors">
                         <Icon className="h-3.5 w-3.5" />
                       </span>
                       <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium text-[#18181B] tracking-[-0.01em]">
+                        <div className="text-[12.5px] font-medium text-[#111113] tracking-[-0.01em]">
                           {item.title}
                         </div>
-                        <div className="text-[11px] text-[#8E8E93] mt-0.5 truncate">
+                        <div className="text-[11px] text-[#8E8E98] mt-0.5 truncate">
                           {item.prompt}
                         </div>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#B4B4B8] group-hover:text-[#18181B] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#B8B8C2] group-hover:text-[#111113] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                   </button>
                 );
               })}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
-                <Globe className="h-3 w-3 text-[#71717A]" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F8] border border-[#ECECEE] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Globe className="h-3 w-3 text-[#8E8E98]" />
                 实时页面感知
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
-                <Hand className="h-3 w-3 text-[#71717A]" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F8] border border-[#ECECEE] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Hand className="h-3 w-3 text-[#8E8E98]" />
                 Esc 一键接管
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEC] px-2.5 py-1 text-[10.5px] text-[#52525B]">
-                <Shield className="h-3 w-3 text-[#71717A]" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F8] border border-[#ECECEE] px-2.5 py-1 text-[10.5px] text-[#52525B]">
+                <Shield className="h-3 w-3 text-[#8E8E98]" />
                 敏感操作审批
               </span>
             </div>
@@ -646,7 +550,7 @@ export default function App() {
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} className="flex justify-end pp-animate-in">
-                  <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#EAEAE5] border border-[#E2E2DC] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#18181B] whitespace-pre-wrap break-words">
+                  <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#F4F4F6] border border-[#EFEFF2] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#111113] whitespace-pre-wrap break-words">
                     {msg.content}
                   </div>
                 </div>
@@ -686,9 +590,9 @@ export default function App() {
                     {msg.steeringNotes.map((note, nIdx) => (
                       <div
                         key={nIdx}
-                        className="rounded-lg bg-[#EFEFEC] border border-[#E2E2DE] px-3 py-1.5 text-[11.5px] text-[#3F3F46]"
+                        className="pp-animate-in rounded-lg bg-[#F7F7F8] border border-[#ECECEE] px-3 py-1.5 text-[11.5px] text-[#52525B]"
                       >
-                        <span className="font-medium text-[#18181B]">已追加指令：</span>
+                        <span className="font-medium text-[#111113]">已追加指令：</span>
                         {note}
                       </div>
                     ))}
@@ -724,17 +628,16 @@ export default function App() {
                 {isLastAssistant &&
                   runState.sessionId === activeSession.id &&
                   runState.phase === 'human_takeover' && (
-                    <div className="pp-animate-in rounded-xl border border-[#10B981]/35 bg-white shadow-[0_4px_18px_rgba(16,185,129,0.08)] overflow-hidden">
-                      <div className="h-[2.5px] w-full bg-gradient-to-r from-[#10B981] via-[#059669] to-[#10B981]" />
+                    <div className="pp-animate-in rounded-xl border border-[#ECECEE] bg-white shadow-[0_4px_16px_rgba(17,17,19,0.045)] overflow-hidden">
                       <div className="p-3.5 space-y-3">
                         <div className="flex items-start gap-2.5">
-                          <div className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] border border-[#10B981]/30 text-[#047857]">
+                          <div className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F2FBF5] border border-[#D3F0DD] text-[#15803D]">
                             <Hand className="h-3.5 w-3.5" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                              <span className="text-[12.5px] font-semibold text-[#18181B] tracking-[-0.015em]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#15803D]" />
+                              <span className="text-[12.5px] font-semibold text-[#111113] tracking-[-0.015em]">
                                 你正在手动接管页面
                               </span>
                             </div>
@@ -754,7 +657,7 @@ export default function App() {
                                 sessionId: activeSession.id,
                               })
                             }
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#18181B] px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] hover:bg-[#2E2E32] active:bg-black transition-colors cursor-pointer"
+                            className="pp-interactive inline-flex items-center gap-1.5 rounded-lg bg-[#141416] px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_1px_2px_rgba(17,17,19,0.12)] hover:bg-[#2C2C30] cursor-pointer"
                           >
                             <Play className="h-3 w-3 fill-current" />
                             交还并继续
@@ -767,7 +670,7 @@ export default function App() {
                                 sessionId: activeSession.id,
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#71717A] hover:bg-[#F2F2EF] hover:text-[#18181B] transition-colors cursor-pointer"
+                            className="pp-interactive inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
                           >
                             <Square className="h-3 w-3" />
                             停止任务
@@ -793,8 +696,8 @@ export default function App() {
                         </ReactMarkdown>
                       </div>
                     ) : (
-                      <div className="inline-flex items-center gap-2 text-[12px] text-[#71717A]">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B]" />
+                      <div className="inline-flex items-center gap-2 text-[12px] text-[#8E8E98]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111113]" />
                         正在思考…
                       </div>
                     )}
@@ -803,15 +706,15 @@ export default function App() {
 
                 {/* Manual Stop Notice */}
                 {msg.stoppedManually && (
-                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#EFEFEC] px-2.5 py-1.5 text-[11.5px] text-[#52525B]">
-                    <StopCircle className="h-3.5 w-3.5 text-[#71717A]" />
+                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#F7F7F8] border border-[#ECECEE] px-2.5 py-1.5 text-[11.5px] text-[#52525B]">
+                    <StopCircle className="h-3.5 w-3.5 text-[#8E8E98]" />
                     任务已手动停止，你可以继续补充说明或接管页面。
                   </div>
                 )}
 
                 {/* Error Banner */}
                 {msg.error && (
-                  <div className="rounded-xl border border-[#B42318]/25 bg-[#FAF2F2] px-3 py-2.5 text-[12px] text-[#B42318] flex items-start gap-2">
+                  <div className="pp-animate-in rounded-xl border border-[#FAD5D5] bg-[#FFF5F5] px-3 py-2.5 text-[12px] text-[#DC2626] flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     <div className="min-w-0 break-words">
                       <div className="font-semibold">执行中断</div>
@@ -833,12 +736,12 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleCopyMessage(msg.id, msg.content)}
-                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[#8E8E93] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
+                        className="pp-interactive inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
                       >
                         {copiedMsgId === msg.id ? (
                           <>
-                            <Check className="h-3 w-3 text-[#18181B]" />
-                            <span className="text-[#18181B]">已复制</span>
+                            <Check className="h-3 w-3 text-[#111113]" />
+                            <span className="text-[#111113]">已复制</span>
                           </>
                         ) : (
                           <>
@@ -853,7 +756,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleSubmit('请基于当前页面最新状态继续完成剩余步骤。')}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+                        className="pp-interactive inline-flex items-center gap-1 rounded-md border border-[#DCDDE2] bg-white px-2 py-0.5 text-[11px] font-medium text-[#111113] hover:bg-[#F7F7F8] cursor-pointer"
                       >
                         <Play className="h-2.5 w-2.5 fill-current" />
                         继续执行
@@ -864,7 +767,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleSubmit(prevUserMsg.content)}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+                        className="pp-interactive inline-flex items-center gap-1 rounded-md border border-[#DCDDE2] bg-white px-2 py-0.5 text-[11px] font-medium text-[#111113] hover:bg-[#F7F7F8] cursor-pointer"
                       >
                         <RotateCcw className="h-3 w-3" />
                         重试
@@ -879,38 +782,30 @@ export default function App() {
         <div ref={bottomRef} />
       </main>
 
-      {/* Minimal Floating Composer Footer */}
-      <footer className="relative shrink-0 bg-[#F8F8F7] px-3.5 pt-1.5 pb-3 space-y-2">
+      {/* Consolidated Floating Composer Footer */}
+      <footer className="relative shrink-0 bg-white px-3.5 pt-1.5 pb-3 space-y-2">
         {showScrollBottom && (
           <button
             type="button"
             onClick={() => scrollToBottom('smooth')}
             title="回到底部"
-            className="absolute -top-9 right-4 h-7 w-7 rounded-full border border-[#DCDCD7] bg-white/95 text-[#18181B] shadow-[0_2px_8px_rgba(0,0,0,0.08)] flex items-center justify-center hover:bg-[#18181B] hover:text-white hover:border-[#18181B] transition-colors cursor-pointer"
+            className="pp-interactive pp-animate-in absolute -top-9 right-4 h-7 w-7 rounded-full border border-[#DCDDE2] bg-white/95 text-[#111113] shadow-[0_2px_10px_rgba(17,17,19,0.08)] flex items-center justify-center hover:bg-[#141416] hover:text-white hover:border-[#141416] cursor-pointer"
           >
             <ArrowDown className="h-3.5 w-3.5" />
           </button>
         )}
 
         {isCurrentSessionRunning && (
-          <div
-            className={`flex items-center justify-between gap-2 rounded-xl bg-white border px-3 py-1.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] transition-colors ${
-              runState.phase === 'awaiting_approval'
-                ? 'border-[#F59E0B]/40'
-                : runState.phase === 'human_takeover'
-                  ? 'border-[#10B981]/40'
-                  : 'border-[#E5E5E0]'
-            }`}
-          >
+          <div className="pp-animate-in flex items-center justify-between gap-2 rounded-xl bg-white border border-[#ECECEE] px-3 py-1.5 shadow-[0_1px_4px_rgba(17,17,19,0.03)]">
             <div className="flex items-center gap-2 min-w-0">
               {runState.phase === 'awaiting_approval' ? (
-                <Shield className="h-3.5 w-3.5 text-[#D97706] shrink-0" />
+                <Shield className="h-3.5 w-3.5 text-[#C27803] shrink-0" />
               ) : runState.phase === 'human_takeover' ? (
-                <Hand className="h-3.5 w-3.5 text-[#10B981] shrink-0" />
+                <Hand className="h-3.5 w-3.5 text-[#15803D] shrink-0" />
               ) : (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#18181B] shrink-0" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111113] shrink-0" />
               )}
-              <span className="text-[11.5px] font-medium text-[#3F3F46] truncate">
+              <span className="text-[11.5px] font-medium text-[#52525B] truncate">
                 {runState.stepCount > 0 ? `第 ${runState.stepCount} 步 · ` : ''}
                 {runState.currentActionLabel || '执行中…'}
               </span>
@@ -927,7 +822,7 @@ export default function App() {
                       reason: '你已从侧边栏手动接管页面，完成后点击「交还并继续」',
                     })
                   }
-                  className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-white px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#ECECE8] transition-colors cursor-pointer"
+                  className="pp-interactive inline-flex items-center gap-1 rounded-md border border-[#DCDDE2] bg-white px-2 py-0.5 text-[11px] font-medium text-[#111113] hover:bg-[#F7F7F8] cursor-pointer"
                 >
                   <Hand className="h-2.5 w-2.5" />
                   接管
@@ -943,7 +838,7 @@ export default function App() {
                       sessionId: activeSession.id,
                     })
                   }
-                  className="inline-flex items-center gap-1 rounded-md bg-[#18181B] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#2E2E32] transition-colors cursor-pointer"
+                  className="pp-interactive inline-flex items-center gap-1 rounded-md bg-[#141416] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
                 >
                   <Play className="h-2.5 w-2.5 fill-current" />
                   交还继续
@@ -955,7 +850,7 @@ export default function App() {
                   activeSession &&
                   sendPortMessage({ type: 'STOP_RUN', sessionId: activeSession.id })
                 }
-                className="inline-flex items-center gap-1 rounded-md border border-[#DCDCD7] bg-[#F8F8F7] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:bg-[#18181B] hover:text-white hover:border-[#18181B] transition-colors cursor-pointer"
+                className="pp-interactive inline-flex items-center gap-1 rounded-md border border-[#DCDDE2] bg-[#F7F7F8] px-2 py-0.5 text-[11px] font-medium text-[#111113] hover:bg-[#141416] hover:text-white hover:border-[#141416] cursor-pointer"
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
                 停止
@@ -964,7 +859,8 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex items-end gap-2 rounded-2xl border border-[#DCDCD6] bg-white px-3.5 py-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.035)] focus-within:border-[#18181B] focus-within:ring-2 focus-within:ring-[#18181B]/10 focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] transition-all">
+        {/* Composer Card with Integrated Bottom Control Bar */}
+        <div className="rounded-2xl border border-[#ECECEE] bg-white px-3.5 pt-2.5 pb-2 shadow-[0_2px_12px_rgba(17,17,19,0.03)] focus-within:border-[#DCDDE2] focus-within:ring-2 focus-within:ring-[#141416]/6 focus-within:shadow-[0_4px_18px_rgba(17,17,19,0.055)] transition-all">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -978,24 +874,86 @@ export default function App() {
                   ? '接管完成？可附带说明并回车继续…'
                   : '给 PagePilot 发送消息或任务…'
             }
-            className="flex-1 resize-none bg-transparent text-[13px] text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none max-h-28 leading-relaxed"
+            className="w-full resize-none bg-transparent text-[13px] text-[#111113] placeholder:text-[#A1A1AA] focus:outline-none max-h-28 leading-relaxed"
             style={{ minHeight: '22px' }}
           />
-          <button
-            type="button"
-            disabled={!input.trim() || runState.phase === 'awaiting_approval'}
-            onClick={() => handleSubmit()}
-            title={
-              isCurrentSessionRunning && runState.phase === 'running'
-                ? '发送纠偏指令'
-                : isCurrentSessionRunning && runState.phase === 'human_takeover'
-                  ? '附带说明并交还控制权'
-                  : '发送（Enter）'
-            }
-            className="h-7 w-7 rounded-full bg-[#18181B] text-white flex items-center justify-center hover:bg-[#2E2E32] disabled:bg-[#E7E7E3] disabled:text-[#A1A1AA] transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
-          </button>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            {/* Left: Ask / Auto Approval Mode Toggle */}
+            <button
+              type="button"
+              onClick={toggleApprovalModeQuick}
+              title="点击切换敏感操作确认模式（Ask / Auto）"
+              className={`pp-interactive inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium shrink-0 cursor-pointer ${
+                settings.approvalMode === 'ask'
+                  ? 'border-[#ECECEE] bg-[#F7F7F8] text-[#52525B] hover:border-[#DCDDE2] hover:text-[#111113]'
+                  : 'border-[#141416] bg-[#141416] text-white hover:bg-[#2C2C30]'
+              }`}
+            >
+              <Shield
+                className={`h-3 w-3 ${
+                  settings.approvalMode === 'ask' ? 'text-[#52525B]' : 'text-white'
+                }`}
+              />
+              {settings.approvalMode === 'ask' ? 'Ask' : 'Auto'}
+            </button>
+
+            {/* Right: Consolidated Actions (+ / History / Settings) + Send */}
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sendPortMessage({ type: 'CREATE_SESSION' });
+                  window.setTimeout(() => textareaRef.current?.focus(), 0);
+                }}
+                title="新建对话"
+                className="pp-interactive rounded-lg p-1.5 text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                title="历史会话"
+                className="pp-interactive rounded-lg p-1.5 text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113] cursor-pointer"
+              >
+                <History className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTestResult(null);
+                  setSettingsOpen(true);
+                }}
+                title="模型与安全设置"
+                className={`pp-interactive relative rounded-lg p-1.5 cursor-pointer ${
+                  needsConfig
+                    ? 'bg-[#141416] text-white hover:bg-[#2C2C30]'
+                    : 'text-[#8E8E98] hover:bg-[#F7F7F8] hover:text-[#111113]'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
+
+              <span className="mx-1 h-3.5 w-[1px] bg-[#ECECEE]" aria-hidden="true" />
+
+              <button
+                type="button"
+                disabled={!input.trim() || runState.phase === 'awaiting_approval'}
+                onClick={() => handleSubmit()}
+                title={
+                  isCurrentSessionRunning && runState.phase === 'running'
+                    ? '发送纠偏指令'
+                    : isCurrentSessionRunning && runState.phase === 'human_takeover'
+                      ? '附带说明并交还控制权'
+                      : '发送（Enter）'
+                }
+                className="pp-interactive h-7 w-7 rounded-full bg-[#141416] text-white flex items-center justify-center hover:bg-[#2C2C30] disabled:bg-[#F4F4F6] disabled:text-[#B8B8C2] shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
+              </button>
+            </div>
+          </div>
         </div>
       </footer>
 

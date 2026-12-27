@@ -108,7 +108,7 @@ export class PageOverlay {
         -webkit-font-smoothing: antialiased;
       }
 
-      /* 1. ChatGPT CUA-style Inward Translucent Viewport Edge Gradient */
+      /* 1. Luminous Soft Wide Inward Translucent Viewport Edge Gradient (v0.2) */
       .pp-frame {
         position: fixed;
         inset: 0;
@@ -116,30 +116,30 @@ export class PageOverlay {
         z-index: 1;
         opacity: 0;
         will-change: opacity;
-        transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
         box-sizing: border-box;
       }
       .pp-frame.mode-running {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(37, 99, 235, 0.36) 0%, rgba(59, 130, 246, 0.17) 14px, rgba(59, 130, 246, 0.05) 36px, rgba(59, 130, 246, 0) 68px),
-          linear-gradient(to top, rgba(37, 99, 235, 0.36) 0%, rgba(59, 130, 246, 0.17) 14px, rgba(59, 130, 246, 0.05) 36px, rgba(59, 130, 246, 0) 68px),
-          linear-gradient(to right, rgba(37, 99, 235, 0.32) 0%, rgba(59, 130, 246, 0.15) 14px, rgba(59, 130, 246, 0.04) 34px, rgba(59, 130, 246, 0) 64px),
-          linear-gradient(to left, rgba(37, 99, 235, 0.32) 0%, rgba(59, 130, 246, 0.15) 14px, rgba(59, 130, 246, 0.04) 34px, rgba(59, 130, 246, 0) 64px);
-        animation: pp-frame-breathe 2.8s ease-in-out infinite;
+          linear-gradient(to bottom, rgba(56, 152, 255, 0.141) 0%, rgba(96, 178, 255, 0.070) 38px, rgba(156, 210, 255, 0.024) 96px, rgba(156, 210, 255, 0) 172px),
+          linear-gradient(to top, rgba(56, 152, 255, 0.141) 0%, rgba(96, 178, 255, 0.070) 38px, rgba(156, 210, 255, 0.024) 96px, rgba(156, 210, 255, 0) 172px),
+          linear-gradient(to right, rgba(56, 152, 255, 0.123) 0%, rgba(96, 178, 255, 0.062) 36px, rgba(156, 210, 255, 0.021) 91px, rgba(156, 210, 255, 0) 162px),
+          linear-gradient(to left, rgba(56, 152, 255, 0.123) 0%, rgba(96, 178, 255, 0.062) 36px, rgba(156, 210, 255, 0.021) 91px, rgba(156, 210, 255, 0) 162px);
+        animation: pp-frame-breathe 3.4s ease-in-out infinite;
       }
       .pp-frame.mode-approval {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(217, 119, 6, 0.40) 0%, rgba(245, 158, 11, 0.19) 14px, rgba(245, 158, 11, 0.06) 36px, rgba(245, 158, 11, 0) 68px),
-          linear-gradient(to top, rgba(217, 119, 6, 0.40) 0%, rgba(245, 158, 11, 0.19) 14px, rgba(245, 158, 11, 0.06) 36px, rgba(245, 158, 11, 0) 68px),
-          linear-gradient(to right, rgba(217, 119, 6, 0.36) 0%, rgba(245, 158, 11, 0.17) 14px, rgba(245, 158, 11, 0.05) 34px, rgba(245, 158, 11, 0) 64px),
-          linear-gradient(to left, rgba(217, 119, 6, 0.36) 0%, rgba(245, 158, 11, 0.17) 14px, rgba(245, 158, 11, 0.05) 34px, rgba(245, 158, 11, 0) 64px);
-        animation: pp-frame-approval-breathe 2.2s ease-in-out infinite;
+          linear-gradient(to bottom, rgba(251, 176, 36, 0.150) 0%, rgba(252, 198, 78, 0.075) 38px, rgba(254, 222, 138, 0.026) 96px, rgba(254, 222, 138, 0) 172px),
+          linear-gradient(to top, rgba(251, 176, 36, 0.150) 0%, rgba(252, 198, 78, 0.075) 38px, rgba(254, 222, 138, 0.026) 96px, rgba(254, 222, 138, 0) 172px),
+          linear-gradient(to right, rgba(251, 176, 36, 0.132) 0%, rgba(252, 198, 78, 0.066) 36px, rgba(254, 222, 138, 0.022) 91px, rgba(254, 222, 138, 0) 162px),
+          linear-gradient(to left, rgba(251, 176, 36, 0.132) 0%, rgba(252, 198, 78, 0.066) 36px, rgba(254, 222, 138, 0.022) 91px, rgba(254, 222, 138, 0) 162px);
+        animation: pp-frame-approval-breathe 2.8s ease-in-out infinite;
       }
       @keyframes pp-frame-breathe {
         0%, 100% {
-          opacity: 0.78;
+          opacity: 0.80;
         }
         50% {
           opacity: 1;
@@ -147,7 +147,7 @@ export class PageOverlay {
       }
       @keyframes pp-frame-approval-breathe {
         0%, 100% {
-          opacity: 0.82;
+          opacity: 0.84;
         }
         50% {
           opacity: 1;
@@ -231,11 +231,11 @@ export class PageOverlay {
         background: #34d399;
       }
       .pp-cursor.approval .pp-cursor-tag {
-        background: rgba(180, 83, 9, 0.95);
-        border-color: rgba(254, 243, 199, 0.3);
+        background: rgba(20, 20, 22, 0.92);
+        border-color: rgba(251, 191, 36, 0.38);
       }
       .pp-cursor.approval .pp-cursor-tag::before {
-        background: #fde68a;
+        background: #fbbf24;
       }
       .pp-cursor.typing .pp-cursor-tag::after {
         content: "";
@@ -256,8 +256,8 @@ export class PageOverlay {
         margin-left: -7px;
         margin-top: -7px;
         border-radius: 999px;
-        border: 2px solid rgba(37, 99, 235, 0.90);
-        background: rgba(59, 130, 246, 0.16);
+        border: 2px solid rgba(56, 152, 255, 0.78);
+        background: rgba(96, 178, 255, 0.14);
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
         pointer-events: none;
         animation: pp-ripple-expand 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
