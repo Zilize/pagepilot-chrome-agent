@@ -112,7 +112,7 @@ export class AgentRunner {
       return;
     }
 
-    if (session.messages.length === 0) {
+    if (session.messages.length === 0 && !session.customTitle) {
       session.title = deriveSessionTitle(trimmed);
     }
 
@@ -685,10 +685,10 @@ export class AgentRunner {
       if (isStaleLoop()) return;
 
       if (response?.messages && response.messages.length > 0) {
-        session.modelMessages = repairInterruptedModelMessages([
-          ...session.modelMessages,
-          ...response.messages,
-        ]);
+        session.modelMessages = compactAgentMessages(
+          repairInterruptedModelMessages([...session.modelMessages, ...response.messages]),
+          2,
+        );
       }
 
       if (exec.takeoverRequested || abortController.signal.reason === 'HUMAN_TAKEOVER') {

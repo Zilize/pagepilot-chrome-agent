@@ -9,6 +9,54 @@ function messageHasHeavySnapshot(msg: ModelMessage): boolean {
   );
 }
 
+function compactToolResultPart(
+  part: Record<string, unknown>,
+  mode: 'context' | 'storage',
+): Record<string, unknown> {
+  const toolName = part.toolName;
+  if (toolName === 'capture_screenshot') {
+    return {
+      ...part,
+      output: {
+        type: 'json' as const,
+        value: {
+          compacted: true,
+          note:
+            mode === 'storage'
+              ? '历史视口截图已从本地存储中折叠以节省空间。如需查看当前画面，请重新调用 capture_screenshot。'
+              : '历史视口截图已折叠以节省上下文。如需查看当前画面，请重新调用 capture_screenshot。',
+        },
+      },
+    };
+  }
+
+  const rawOutput = part.output as
+    | { type?: string; value?: Record<string, unknown> }
+    | undefined;
+  const val =
+    rawOutput && typeof rawOutput === 'object' && 'value' in rawOutput
+      ? (rawOutput.value as Record<string, unknown> | undefined)
+      : undefined;
+
+  if (val && typeof val === 'object' && val.compacted === true) {
+    return part;
+  }
+
+  const summaryUrl = typeof val?.url === 'string' ? val.url : '';
+  const summaryTitle = typeof val?.title === 'string' ? val.title : '';
+
+  return {
+    ...part,
+    output: {
+      type: 'json' as const,
+      value: {
+        compacted: true,
+        note: `历史页面快照已折叠以节省${mode === 'storage' ? '本地存储空间' : '上下文'}${summaryTitle ? `（${summaryTitle}）` : ''}${summaryUrl ? ` ${summaryUrl}` : ''}。如需当前页面元素编号，请重新调用 get_page_state。`,
+      },
+    },
+  };
+}
+
 /**
  * Compacts superseded older bulky page snapshots in tool result messages while
  * ALWAYS preserving the most recent snapshot(s) even when several action tool calls
@@ -31,7 +79,9 @@ export function compactAgentMessages(
   }
 
   const protectedStart =
-    snapshotMessageIndices[snapshotMessageIndices.length - keepRecentSnapshots] ?? 0;
+    keepRecentSnapshots <= 0
+      ? messages.length
+      : (snapshotMessageIndices[snapshotMessageIndices.length - keepRecentSnapshots] ?? 0);
 
   return messages.map((msg, index) => {
     if (msg.role !== 'tool' || index >= protectedStart || !Array.isArray(msg.content)) {
@@ -42,33 +92,74 @@ export function compactAgentMessages(
       if (part.type !== 'tool-result' || !HEAVY_SNAPSHOT_TOOLS.has(part.toolName)) {
         return part;
       }
-
-      const rawOutput = part.output as
-        | { type?: string; value?: Record<string, unknown> }
-        | undefined;
-      const val =
-        rawOutput && typeof rawOutput === 'object' && 'value' in rawOutput
-          ? (rawOutput.value as Record<string, unknown> | undefined)
-          : undefined;
-
-      const summaryUrl = typeof val?.url === 'string' ? val.url : '';
-      const summaryTitle = typeof val?.title === 'string' ? val.title : '';
-
-      return {
-        ...part,
-        output: {
-          type: 'json' as const,
-          value: {
-            compacted: true,
-            note: `历史页面快照已折叠以节省上下文${summaryTitle ? `（${summaryTitle}）` : ''}${summaryUrl ? ` ${summaryUrl}` : ''}。如需当前页面元素编号，请重新调用 get_page_state。`,
-          },
-        },
-      };
+      return compactToolResultPart(part as unknown as Record<string, unknown>, 'context');
     });
 
     return {
       ...msg,
       content: compactedParts,
+    } as ModelMessage;
+  });
+}
+
+/**
+ * Compacts `modelMessages` before persisting to `chrome.storage.local`:
+ * 1. Always strips heavy base64 payloads from `capture_screenshot` tool results (and any
+ *    oversized inline image/file data parts) so local storage never blows past Chrome's quota.
+ * 2. Keeps at most `keepRecentDomSnapshots` (default 1) full `get_page_state` DOM snapshot
+ *    while folding all older snapshots into lightweight summaries.
+ */
+export function compactModelMessagesForStorage(
+  messages: ModelMessage[],
+  keepRecentDomSnapshots = 1,
+): ModelMessage[] {
+  if (messages.length === 0) return messages;
+
+  const domSnapshotIndices: number[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (
+      msg?.role === 'tool' &&
+      Array.isArray(msg.content) &&
+      msg.content.some((p) => p.type === 'tool-result' && p.toolName === 'get_page_state')
+    ) {
+      domSnapshotIndices.push(i);
+    }
+  }
+
+  const domProtectedStart =
+    keepRecentDomSnapshots <= 0
+      ? messages.length
+      : domSnapshotIndices.length > keepRecentDomSnapshots
+        ? (domSnapshotIndices[domSnapshotIndices.length - keepRecentDomSnapshots] ?? 0)
+        : 0;
+
+  return messages.map((msg, index) => {
+    if (msg.role !== 'tool' || !Array.isArray(msg.content)) {
+      return msg;
+    }
+
+    let changed = false;
+    const nextParts = msg.content.map((part) => {
+      if (part.type !== 'tool-result') return part;
+
+      if (part.toolName === 'capture_screenshot') {
+        changed = true;
+        return compactToolResultPart(part as unknown as Record<string, unknown>, 'storage');
+      }
+
+      if (part.toolName === 'get_page_state' && index < domProtectedStart) {
+        changed = true;
+        return compactToolResultPart(part as unknown as Record<string, unknown>, 'storage');
+      }
+
+      return part;
+    });
+
+    if (!changed) return msg;
+    return {
+      ...msg,
+      content: nextParts,
     } as ModelMessage;
   });
 }

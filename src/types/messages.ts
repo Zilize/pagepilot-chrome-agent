@@ -91,6 +91,8 @@ export interface ChatTurnMessage {
 export interface ChatSession {
   id: string;
   title: string;
+  /** True when the user explicitly renamed the session so first prompt won't overwrite it */
+  customTitle?: boolean;
   createdAt: number;
   updatedAt: number;
   messages: ChatTurnMessage[];
@@ -202,6 +204,7 @@ export type ClientPortMessage =
     }
   | { type: 'CREATE_SESSION' }
   | { type: 'SELECT_SESSION'; sessionId: string }
+  | { type: 'RENAME_SESSION'; sessionId: string; title: string }
   | { type: 'DELETE_SESSION'; sessionId: string }
   | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
   | { type: 'TEST_CONNECTION'; settings: ExtensionSettings }

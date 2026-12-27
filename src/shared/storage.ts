@@ -4,18 +4,26 @@ import type {
   TokenAuditRecord,
   TokenAuditStore,
 } from '../types/messages';
+import { compactModelMessagesForStorage } from '../agent/contextManager';
 import { DEFAULT_SETTINGS } from './presets';
+import {
+  createEmptySession,
+  MAX_STORED_SESSIONS,
+  sortSessionsByUpdatedAt,
+  trimSessionsForStorage,
+} from './sessionUtils';
 import {
   appendTokenAuditRecord,
   clearTokenAuditInStore,
   createEmptyTokenAuditStore,
 } from './tokenAudit';
 
+export { createEmptySession, MAX_STORED_SESSIONS };
+
 const SETTINGS_KEY = 'pagepilot_settings_v1';
 const SESSIONS_KEY = 'pagepilot_sessions_v1';
 const ACTIVE_SESSION_KEY = 'pagepilot_active_session_v1';
 const TOKEN_AUDIT_KEY = 'pagepilot_token_audit_v1';
-const MAX_STORED_SESSIONS = 25;
 
 let auditWriteChain: Promise<unknown> = Promise.resolve();
 
@@ -25,15 +33,18 @@ function enqueueAuditOp<T>(op: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export function createEmptySession(): ChatSession {
-  const now = Date.now();
+function isQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /quota|QUOTA_BYTES|storage.*full/i.test(msg);
+}
+
+function compactSessionForStorage(
+  session: ChatSession,
+  keepRecentDomSnapshots = 1,
+): ChatSession {
   return {
-    id: `sess_${now}_${Math.random().toString(36).slice(2, 8)}`,
-    title: '新对话',
-    createdAt: now,
-    updatedAt: now,
-    messages: [],
-    modelMessages: [],
+    ...session,
+    modelMessages: compactModelMessagesForStorage(session.modelMessages, keepRecentDomSnapshots),
   };
 }
 
@@ -74,7 +85,9 @@ export async function loadSessions(): Promise<{
   activeSessionId: string;
 }> {
   const result = await chrome.storage.local.get([SESSIONS_KEY, ACTIVE_SESSION_KEY]);
-  let sessions = (result[SESSIONS_KEY] as ChatSession[] | undefined) ?? [];
+  let sessions = sortSessionsByUpdatedAt(
+    (result[SESSIONS_KEY] as ChatSession[] | undefined) ?? [],
+  );
   let activeSessionId = (result[ACTIVE_SESSION_KEY] as string | undefined) ?? '';
 
   // Sanitize any stale streaming/running state left over if Chrome or Service Worker restarted mid-run
@@ -82,7 +95,10 @@ export async function loadSessions(): Promise<{
   sessions = sessions.map((session) => {
     let changed = false;
     const messages = session.messages.map((msg) => {
-      if (!msg.isStreaming && !msg.steps?.some((s) => s.status === 'running' || s.status === 'awaiting_approval')) {
+      if (
+        !msg.isStreaming &&
+        !msg.steps?.some((s) => s.status === 'running' || s.status === 'awaiting_approval')
+      ) {
         return msg;
       }
       changed = true;
@@ -125,18 +141,57 @@ export async function loadSessions(): Promise<{
 export async function saveSessions(
   sessions: ChatSession[],
   activeSessionId?: string,
+  protectedSessionIds?: Iterable<string | null | undefined>,
 ): Promise<void> {
-  const trimmed = [...sessions]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_STORED_SESSIONS);
-
-  const payload: Record<string, unknown> = {
-    [SESSIONS_KEY]: trimmed,
-  };
-  if (activeSessionId) {
-    payload[ACTIVE_SESSION_KEY] = activeSessionId;
+  const protectedSet = new Set<string>();
+  if (activeSessionId) protectedSet.add(activeSessionId);
+  if (protectedSessionIds) {
+    for (const id of protectedSessionIds) {
+      if (id) protectedSet.add(id);
+    }
   }
-  await chrome.storage.local.set(payload);
+
+  const trimmed = trimSessionsForStorage(sessions, protectedSet, MAX_STORED_SESSIONS);
+  const compacted = trimmed.map((s) => compactSessionForStorage(s, 1));
+
+  const buildPayload = (list: ChatSession[]): Record<string, unknown> => {
+    const payload: Record<string, unknown> = { [SESSIONS_KEY]: list };
+    if (activeSessionId) {
+      payload[ACTIVE_SESSION_KEY] = activeSessionId;
+    }
+    return payload;
+  };
+
+  try {
+    await chrome.storage.local.set(buildPayload(compacted));
+    return;
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+  }
+
+  // Fallback level 1: fold all DOM snapshots across every session
+  const ultraCompacted = trimmed.map((s) => compactSessionForStorage(s, 0));
+  try {
+    await chrome.storage.local.set(buildPayload(ultraCompacted));
+    return;
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+  }
+
+  // Fallback level 2: drop modelMessages on older non-protected sessions while keeping UI messages
+  const strippedOlder = ultraCompacted.map((s, idx) =>
+    idx === 0 || protectedSet.has(s.id) ? s : { ...s, modelMessages: [] },
+  );
+  try {
+    await chrome.storage.local.set(buildPayload(strippedOlder));
+    return;
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+  }
+
+  // Fallback level 3: retain protected + most recent sessions up to a minimal cap
+  const minimal = trimSessionsForStorage(strippedOlder, protectedSet, Math.min(10, strippedOlder.length));
+  await chrome.storage.local.set(buildPayload(minimal));
 }
 
 export async function saveActiveSessionId(sessionId: string): Promise<void> {

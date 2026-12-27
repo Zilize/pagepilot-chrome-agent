@@ -24,6 +24,11 @@ import {
   buildTokenAuditRecord,
   createEmptyTokenAuditStore,
 } from '../src/shared/tokenAudit';
+import {
+  createOrReuseEmptySession,
+  renameSessionInList,
+  upsertSessionSorted,
+} from '../src/shared/sessionUtils';
 import { BrowserBridge } from '../src/agent/browserBridge';
 import { testModelConnection } from '../src/agent/llm';
 import { AgentRunner } from '../src/agent/runner';
@@ -72,7 +77,7 @@ export default defineBackground(() => {
     if (persistTimer) clearTimeout(persistTimer);
     persistTimer = setTimeout(() => {
       persistTimer = null;
-      saveSessions(sessionsCache, activeSessionId).catch(() => {});
+      saveSessions(sessionsCache, activeSessionId, [runner.getRunState().sessionId]).catch(() => {});
     }, 250);
   }
 
@@ -95,19 +100,14 @@ export default defineBackground(() => {
 
   const runner = new AgentRunner(bridge, {
     onSessionChange: (updated) => {
-      const idx = sessionsCache.findIndex((s) => s.id === updated.id);
-      if (idx !== -1) {
-        sessionsCache[idx] = updated;
-      } else {
-        sessionsCache.unshift(updated);
-      }
+      sessionsCache = upsertSessionSorted(sessionsCache, updated);
       broadcast({ type: 'SESSION_UPDATED', session: updated });
       schedulePersist();
     },
     onRunStateChange: (runState) => {
       broadcast({ type: 'RUN_STATE_UPDATED', runState });
       if (runState.phase === 'idle') {
-        saveSessions(sessionsCache, activeSessionId).catch(() => {});
+        saveSessions(sessionsCache, activeSessionId, [runState.sessionId]).catch(() => {});
       }
     },
     onErrorToast: (message) => {
@@ -325,10 +325,12 @@ export default defineBackground(() => {
         }
 
         case 'CREATE_SESSION': {
-          const created = createEmptySession();
-          sessionsCache.unshift(created);
-          activeSessionId = created.id;
-          await saveSessions(sessionsCache, activeSessionId);
+          const runningId =
+            runner.getRunState().phase !== 'idle' ? runner.getRunState().sessionId : null;
+          const next = createOrReuseEmptySession(sessionsCache, activeSessionId, runningId);
+          sessionsCache = next.sessions;
+          activeSessionId = next.activeSessionId;
+          await saveSessions(sessionsCache, activeSessionId, [runningId]);
           const activeTab = await bridge.getActiveTabSummary();
           broadcast({
             type: 'STATE_SYNC',
@@ -358,6 +360,16 @@ export default defineBackground(() => {
           break;
         }
 
+        case 'RENAME_SESSION': {
+          const res = renameSessionInList(sessionsCache, msg.sessionId, msg.title);
+          if (res.updated) {
+            sessionsCache = res.sessions;
+            await saveSessions(sessionsCache, activeSessionId, [runner.getRunState().sessionId]);
+            broadcast({ type: 'SESSION_UPDATED', session: res.updated });
+          }
+          break;
+        }
+
         case 'DELETE_SESSION': {
           if (runner.getRunState().sessionId === msg.sessionId) {
             await runner.stopActiveRun(msg.sessionId);
@@ -370,7 +382,7 @@ export default defineBackground(() => {
           } else if (activeSessionId === msg.sessionId) {
             activeSessionId = sessionsCache[0]!.id;
           }
-          await saveSessions(sessionsCache, activeSessionId);
+          await saveSessions(sessionsCache, activeSessionId, [runner.getRunState().sessionId]);
           const activeTab = await bridge.getActiveTabSummary();
           broadcast({
             type: 'STATE_SYNC',

@@ -38,6 +38,7 @@ import {
   appendTokenAuditRecord,
   createEmptyTokenAuditStore,
 } from '../../src/shared/tokenAudit';
+import { upsertSessionSorted } from '../../src/shared/sessionUtils';
 import { ApprovalCard } from '../../src/sidepanel/components/ApprovalCard';
 import { HistoryDrawer } from '../../src/sidepanel/components/HistoryDrawer';
 import { OutcomeCard } from '../../src/sidepanel/components/OutcomeCard';
@@ -172,11 +173,12 @@ export default function App() {
 
           case 'SESSION_UPDATED':
             setSessions((prev) => {
-              const idx = prev.findIndex((s) => s.id === msg.session.id);
-              if (idx === -1) return [msg.session, ...prev];
-              const next = [...prev];
-              next[idx] = msg.session;
-              return next;
+              const existing = prev.find((s) => s.id === msg.session.id);
+              if (!existing) return upsertSessionSorted(prev, msg.session);
+              if (existing.updatedAt === msg.session.updatedAt) {
+                return prev.map((s) => (s.id === msg.session.id ? msg.session : s));
+              }
+              return upsertSessionSorted(prev, msg.session);
             });
             break;
 
@@ -416,7 +418,10 @@ export default function App() {
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
-              onClick={() => sendPortMessage({ type: 'CREATE_SESSION' })}
+              onClick={() => {
+                sendPortMessage({ type: 'CREATE_SESSION' });
+                window.setTimeout(() => textareaRef.current?.focus(), 0);
+              }}
               title="新建对话"
               className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#ECECE8] hover:text-[#18181B] transition-colors cursor-pointer"
             >
@@ -1027,9 +1032,14 @@ export default function App() {
         open={historyOpen}
         sessions={sessions}
         activeSessionId={activeSession?.id ?? ''}
+        runState={runState}
         onClose={() => setHistoryOpen(false)}
         onSelect={(id) => sendPortMessage({ type: 'SELECT_SESSION', sessionId: id })}
-        onCreate={() => sendPortMessage({ type: 'CREATE_SESSION' })}
+        onCreate={() => {
+          sendPortMessage({ type: 'CREATE_SESSION' });
+          window.setTimeout(() => textareaRef.current?.focus(), 0);
+        }}
+        onRename={(id, title) => sendPortMessage({ type: 'RENAME_SESSION', sessionId: id, title })}
         onDelete={(id) => sendPortMessage({ type: 'DELETE_SESSION', sessionId: id })}
       />
     </div>
