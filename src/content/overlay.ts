@@ -108,7 +108,7 @@ export class PageOverlay {
         -webkit-font-smoothing: antialiased;
       }
 
-      /* 1. Luminous Soft Wide Inward Translucent Viewport Edge Gradient (v0.2) */
+      /* 1. Luminous Soft Wide Inward Translucent Viewport Edge Gradient (Expanded Coverage) */
       .pp-frame {
         position: fixed;
         inset: 0;
@@ -122,19 +122,21 @@ export class PageOverlay {
       .pp-frame.mode-running {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(56, 152, 255, 0.141) 0%, rgba(96, 178, 255, 0.070) 38px, rgba(156, 210, 255, 0.024) 96px, rgba(156, 210, 255, 0) 172px),
-          linear-gradient(to top, rgba(56, 152, 255, 0.141) 0%, rgba(96, 178, 255, 0.070) 38px, rgba(156, 210, 255, 0.024) 96px, rgba(156, 210, 255, 0) 172px),
-          linear-gradient(to right, rgba(56, 152, 255, 0.123) 0%, rgba(96, 178, 255, 0.062) 36px, rgba(156, 210, 255, 0.021) 91px, rgba(156, 210, 255, 0) 162px),
-          linear-gradient(to left, rgba(56, 152, 255, 0.123) 0%, rgba(96, 178, 255, 0.062) 36px, rgba(156, 210, 255, 0.021) 91px, rgba(156, 210, 255, 0) 162px);
+          radial-gradient(ellipse farthest-corner at 50% 50%, rgba(156, 210, 255, 0) 0%, rgba(136, 200, 255, 0.020) 34%, rgba(88, 172, 255, 0.065) 60%, rgba(56, 152, 255, 0.100) 82%, rgba(56, 152, 255, 0.120) 100%),
+          linear-gradient(to bottom, rgba(56, 152, 255, 0.165) 0%, rgba(88, 172, 255, 0.105) clamp(68px, 10vh, 118px), rgba(136, 200, 255, 0.048) clamp(156px, 22vh, 252px), rgba(156, 210, 255, 0) clamp(268px, 37vh, 420px)),
+          linear-gradient(to top, rgba(56, 152, 255, 0.165) 0%, rgba(88, 172, 255, 0.105) clamp(68px, 10vh, 118px), rgba(136, 200, 255, 0.048) clamp(156px, 22vh, 252px), rgba(156, 210, 255, 0) clamp(268px, 37vh, 420px)),
+          linear-gradient(to right, rgba(56, 152, 255, 0.150) 0%, rgba(88, 172, 255, 0.095) clamp(64px, 9vw, 116px), rgba(136, 200, 255, 0.044) clamp(148px, 20vw, 248px), rgba(156, 210, 255, 0) clamp(256px, 33vw, 410px)),
+          linear-gradient(to left, rgba(56, 152, 255, 0.150) 0%, rgba(88, 172, 255, 0.095) clamp(64px, 9vw, 116px), rgba(136, 200, 255, 0.044) clamp(148px, 20vw, 248px), rgba(156, 210, 255, 0) clamp(256px, 33vw, 410px));
         animation: pp-frame-breathe 3.4s ease-in-out infinite;
       }
       .pp-frame.mode-approval {
         opacity: 1;
         background-image:
-          linear-gradient(to bottom, rgba(251, 176, 36, 0.150) 0%, rgba(252, 198, 78, 0.075) 38px, rgba(254, 222, 138, 0.026) 96px, rgba(254, 222, 138, 0) 172px),
-          linear-gradient(to top, rgba(251, 176, 36, 0.150) 0%, rgba(252, 198, 78, 0.075) 38px, rgba(254, 222, 138, 0.026) 96px, rgba(254, 222, 138, 0) 172px),
-          linear-gradient(to right, rgba(251, 176, 36, 0.132) 0%, rgba(252, 198, 78, 0.066) 36px, rgba(254, 222, 138, 0.022) 91px, rgba(254, 222, 138, 0) 162px),
-          linear-gradient(to left, rgba(251, 176, 36, 0.132) 0%, rgba(252, 198, 78, 0.066) 36px, rgba(254, 222, 138, 0.022) 91px, rgba(254, 222, 138, 0) 162px);
+          radial-gradient(ellipse farthest-corner at 50% 50%, rgba(254, 222, 138, 0) 0%, rgba(253, 210, 110, 0.022) 34%, rgba(252, 196, 74, 0.068) 60%, rgba(251, 176, 36, 0.105) 82%, rgba(251, 176, 36, 0.125) 100%),
+          linear-gradient(to bottom, rgba(251, 176, 36, 0.175) 0%, rgba(252, 196, 74, 0.110) clamp(68px, 10vh, 118px), rgba(253, 212, 116, 0.052) clamp(156px, 22vh, 252px), rgba(254, 222, 138, 0) clamp(268px, 37vh, 420px)),
+          linear-gradient(to top, rgba(251, 176, 36, 0.175) 0%, rgba(252, 196, 74, 0.110) clamp(68px, 10vh, 118px), rgba(253, 212, 116, 0.052) clamp(156px, 22vh, 252px), rgba(254, 222, 138, 0) clamp(268px, 37vh, 420px)),
+          linear-gradient(to right, rgba(251, 176, 36, 0.160) 0%, rgba(252, 196, 74, 0.100) clamp(64px, 9vw, 116px), rgba(253, 212, 116, 0.048) clamp(148px, 20vw, 248px), rgba(254, 222, 138, 0) clamp(256px, 33vw, 410px)),
+          linear-gradient(to left, rgba(251, 176, 36, 0.160) 0%, rgba(252, 196, 74, 0.100) clamp(64px, 9vw, 116px), rgba(253, 212, 116, 0.048) clamp(148px, 20vw, 248px), rgba(254, 222, 138, 0) clamp(256px, 33vw, 410px));
         animation: pp-frame-approval-breathe 2.8s ease-in-out infinite;
       }
       @keyframes pp-frame-breathe {

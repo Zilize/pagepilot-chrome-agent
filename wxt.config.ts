@@ -10,7 +10,7 @@ export default defineConfig({
     name: 'PagePilot',
     description:
       'Chrome Side Panel AI Browser Agent: converse naturally, inspect pages, and execute multi-step browser tasks with clear visibility and control.',
-    version: '0.2.1',
+    version: '0.2.2',
     permissions: [
       'sidePanel',
       'tabs',

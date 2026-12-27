@@ -31,11 +31,17 @@ describe('PageOverlay Strategy A Shield & Virtual Agent Cursor', () => {
     const host = document.querySelector<HTMLDivElement>('[data-pagepilot-overlay="true"]');
     expect(host).not.toBeNull();
     const shadow = host!.shadowRoot!;
+    const frame = shadow.querySelector<HTMLDivElement>('.pp-frame')!;
     const shield = shadow.querySelector<HTMLDivElement>('[data-pp-shield="true"]')!;
     const hint = shadow.querySelector<HTMLDivElement>('.pp-hint')!;
     const takeoverBtn = shadow.querySelector<HTMLButtonElement>('[data-pp-action="takeover"]')!;
     const resumeBtn = shadow.querySelector<HTMLButtonElement>('[data-pp-action="resume"]')!;
 
+    expect(frame.classList.contains('mode-running')).toBe(true);
+    expect(frame.classList.contains('mode-approval')).toBe(false);
+    const styleText = shadow.querySelector('style')?.textContent || '';
+    expect(styleText).toContain('radial-gradient(ellipse farthest-corner at 50% 50%');
+    expect(styleText).toContain('clamp(268px, 37vh, 420px)');
     expect(shield.classList.contains('locked')).toBe(true);
     expect(takeoverBtn.classList.contains('hidden')).toBe(false);
     expect(resumeBtn.classList.contains('hidden')).toBe(true);
@@ -57,6 +63,8 @@ describe('PageOverlay Strategy A Shield & Virtual Agent Cursor', () => {
     });
 
     expect(overlay.isLocked()).toBe(false);
+    expect(frame.classList.contains('mode-running')).toBe(false);
+    expect(frame.classList.contains('mode-approval')).toBe(false);
     expect(shield.classList.contains('locked')).toBe(false);
     expect(takeoverBtn.classList.contains('hidden')).toBe(true);
     expect(resumeBtn.classList.contains('hidden')).toBe(false);
