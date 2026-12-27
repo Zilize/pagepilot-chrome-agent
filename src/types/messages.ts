@@ -209,7 +209,8 @@ export type ClientPortMessage =
   | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
   | { type: 'TEST_CONNECTION'; settings: ExtensionSettings }
   | { type: 'GET_TOKEN_AUDIT' }
-  | { type: 'CLEAR_TOKEN_AUDIT'; modelKey?: string };
+  | { type: 'CLEAR_TOKEN_AUDIT'; modelKey?: string }
+  | { type: 'WRITE_CLIPBOARD_RESULT'; requestId: string; ok: boolean; error?: string };
 
 /** Messages sent from Background -> Side Panel over chrome.runtime.Port */
 export type ServerPortMessage =
@@ -255,4 +256,9 @@ export type ServerPortMessage =
   | {
       type: 'ERROR_TOAST';
       message: string;
+    }
+  | {
+      type: 'WRITE_CLIPBOARD';
+      requestId: string;
+      text: string;
     };

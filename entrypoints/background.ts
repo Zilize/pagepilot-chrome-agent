@@ -41,6 +41,10 @@ export default defineBackground(() => {
   const bridge = new BrowserBridge();
   const ports = new Set<chrome.runtime.Port>();
   const contentPorts = new Map<number, Set<chrome.runtime.Port>>();
+  const pendingClipboardWrites = new Map<
+    string,
+    { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }
+  >();
 
   let settingsCache: ExtensionSettings | null = null;
   let sessionsCache: ChatSession[] = [];
@@ -71,6 +75,33 @@ export default defineBackground(() => {
         ports.delete(port);
       }
     }
+  }
+
+  function writeClipboardViaSidePanel(text: string): Promise<boolean> {
+    const targetPort = Array.from(ports)[0];
+    if (!targetPort) {
+      return Promise.resolve(false);
+    }
+    const requestId = `clip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingClipboardWrites.delete(requestId);
+        resolve(false);
+      }, 1200);
+      pendingClipboardWrites.set(requestId, { resolve, timer });
+      try {
+        targetPort.postMessage({
+          type: 'WRITE_CLIPBOARD',
+          requestId,
+          text,
+        } satisfies ServerPortMessage);
+      } catch {
+        clearTimeout(timer);
+        pendingClipboardWrites.delete(requestId);
+        ports.delete(targetPort);
+        resolve(false);
+      }
+    });
   }
 
   function schedulePersist(): void {
@@ -162,15 +193,26 @@ export default defineBackground(() => {
   }
 
   // Fallback listener in case a content script action arrives via one-shot runtime.sendMessage
-  chrome.runtime.onMessage.addListener((msg: ContentPortOutgoingMessage, sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     if (
       msg &&
       typeof msg === 'object' &&
-      (msg.type === 'CONTENT_REQUEST_TAKEOVER' ||
-        msg.type === 'CONTENT_RESUME_TAKEOVER' ||
-        msg.type === 'CONTENT_STOP_RUN')
+      (msg as { type?: unknown }).type === 'CONTENT_WRITE_CLIPBOARD' &&
+      typeof (msg as { text?: unknown }).text === 'string'
     ) {
-      handleContentControlAction(msg, sender.tab?.id)
+      writeClipboardViaSidePanel((msg as { text: string }).text)
+        .then((ok) => sendResponse({ ok }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (
+      msg &&
+      typeof msg === 'object' &&
+      ((msg as ContentPortOutgoingMessage).type === 'CONTENT_REQUEST_TAKEOVER' ||
+        (msg as ContentPortOutgoingMessage).type === 'CONTENT_RESUME_TAKEOVER' ||
+        (msg as ContentPortOutgoingMessage).type === 'CONTENT_STOP_RUN')
+    ) {
+      handleContentControlAction(msg as ContentPortOutgoingMessage, sender.tab?.id)
         .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
       return true;
@@ -444,6 +486,16 @@ export default defineBackground(() => {
             type: 'TOKEN_AUDIT_SYNC',
             store: tokenAuditCache,
           });
+          break;
+        }
+
+        case 'WRITE_CLIPBOARD_RESULT': {
+          const pending = pendingClipboardWrites.get(msg.requestId);
+          if (pending) {
+            clearTimeout(pending.timer);
+            pendingClipboardWrites.delete(msg.requestId);
+            pending.resolve(Boolean(msg.ok));
+          }
           break;
         }
       }

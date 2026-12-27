@@ -17,6 +17,7 @@ export default defineConfig({
       'activeTab',
       'scripting',
       'storage',
+      'clipboardWrite',
     ],
     host_permissions: ['<all_urls>'],
     action: {

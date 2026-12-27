@@ -39,6 +39,7 @@ import {
   createEmptyTokenAuditStore,
 } from '../../src/shared/tokenAudit';
 import { upsertSessionSorted } from '../../src/shared/sessionUtils';
+import { writeClipboardInDocument } from '../../src/content/clipboardBridge';
 import { ApprovalCard } from '../../src/sidepanel/components/ApprovalCard';
 import { HistoryDrawer } from '../../src/sidepanel/components/HistoryDrawer';
 import { OutcomeCard } from '../../src/sidepanel/components/OutcomeCard';
@@ -211,6 +212,36 @@ export default function App() {
           case 'ERROR_TOAST':
             showToast(msg.message);
             break;
+
+          case 'WRITE_CLIPBOARD': {
+            const writeText = async (): Promise<boolean> => {
+              if (navigator.clipboard?.writeText) {
+                try {
+                  await navigator.clipboard.writeText(msg.text);
+                  return true;
+                } catch {
+                  // Fall through to execCommand('copy') using extension clipboardWrite permission
+                }
+              }
+              return writeClipboardInDocument(msg.text);
+            };
+            writeText()
+              .then((ok) => {
+                port.postMessage({
+                  type: 'WRITE_CLIPBOARD_RESULT',
+                  requestId: msg.requestId,
+                  ok,
+                } satisfies ClientPortMessage);
+              })
+              .catch(() => {
+                port.postMessage({
+                  type: 'WRITE_CLIPBOARD_RESULT',
+                  requestId: msg.requestId,
+                  ok: false,
+                } satisfies ClientPortMessage);
+              });
+            break;
+          }
         }
       });
 

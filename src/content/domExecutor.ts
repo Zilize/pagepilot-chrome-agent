@@ -1,4 +1,5 @@
 import type { PageActionResult, PageFindMatch, PageFindResult } from '../types/page';
+import { armClickClipboardBridge } from './clipboardBridge';
 import { ElementRegistry, elementRegistry, getScrollInfo, isElementVisible } from './domExtractor';
 import { PageOverlay, pageOverlay } from './overlay';
 
@@ -56,6 +57,7 @@ export interface ExecutorDeps {
   registry?: ElementRegistry;
   overlay?: PageOverlay;
   showOverlay?: boolean;
+  clipboardNonce?: string;
 }
 
 export async function highlightElementById(
@@ -135,22 +137,37 @@ export async function clickElementById(
     clientY,
     button: 0,
   };
-  el.dispatchEvent(new PointerEvent('pointerdown', mouseInit));
-  el.dispatchEvent(new MouseEvent('mousedown', mouseInit));
-  el.dispatchEvent(new PointerEvent('pointerup', mouseInit));
-  el.dispatchEvent(new MouseEvent('mouseup', mouseInit));
-  el.click();
+  const clipboardBridge = deps.clipboardNonce
+    ? armClickClipboardBridge(deps.clipboardNonce)
+    : null;
 
-  await sleep(180);
+  try {
+    el.dispatchEvent(new PointerEvent('pointerdown', mouseInit));
+    el.dispatchEvent(new MouseEvent('mousedown', mouseInit));
+    el.dispatchEvent(new PointerEvent('pointerup', mouseInit));
+    el.dispatchEvent(new MouseEvent('mouseup', mouseInit));
+    el.click();
 
-  const urlAfter = window.location.href;
-  return {
-    ok: true,
-    message: `已点击元素 ${describeElement(el, elementId)}${urlAfter !== urlBefore ? `，页面已跳转至 ${urlAfter}` : ''}。`,
-    changedUrl: urlAfter !== urlBefore,
-    urlAfter,
-    titleAfter: document.title,
-  };
+    await sleep(180);
+    if (clipboardBridge) {
+      await clipboardBridge.waitForPending(600);
+    }
+
+    const copiedChars = clipboardBridge?.getCopiedChars() ?? 0;
+    const urlAfter = window.location.href;
+    const copiedNote =
+      copiedChars > 0 ? `，已写入系统剪贴板（${copiedChars} 字符）` : '';
+    return {
+      ok: true,
+      message: `已点击元素 ${describeElement(el, elementId)}${copiedNote}${urlAfter !== urlBefore ? `，页面已跳转至 ${urlAfter}` : ''}。`,
+      changedUrl: urlAfter !== urlBefore,
+      urlAfter,
+      titleAfter: document.title,
+      details: copiedChars > 0 ? { copiedChars } : undefined,
+    };
+  } finally {
+    clipboardBridge?.cleanup();
+  }
 }
 
 export async function typeTextById(

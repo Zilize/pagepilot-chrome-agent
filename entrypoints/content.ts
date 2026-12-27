@@ -137,6 +137,7 @@ export default defineContentScript({
           case 'CLICK_ELEMENT':
             return clickElementById(message.elementId, message.reason, {
               showOverlay: message.showOverlay,
+              clipboardNonce: message.clipboardNonce,
             });
           case 'TYPE_TEXT':
             return typeTextById(

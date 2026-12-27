@@ -72,6 +72,15 @@ function createTestWebApp() {
       </form>
       <div id="order-result"></div>
     </section>
+
+    <section class="card">
+      <h2>二、基于 Port 的流式事件协议与中断控制</h2>
+      <pre id="code-sample">export async function runAgentTask(port) { return keepAlive(port, 20000); }</pre>
+      <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
+        <button id="copy-code-btn" type="button">复制代码</button>
+        <span id="copy-status">未复制</span>
+      </div>
+    </section>
   </main>
   <script>
     const PRODUCTS = [
@@ -113,6 +122,17 @@ function createTestWebApp() {
       const res = document.getElementById('order-result');
       res.style.display = 'block';
       res.textContent = \`提交成功！单号 #ORD-2026 | 设备：\${selectedProduct || '未选'} | 联系人：\${name} | 等级：\${tier}\`;
+    });
+
+    document.getElementById('copy-code-btn').addEventListener('click', async () => {
+      const status = document.getElementById('copy-status');
+      const code = document.getElementById('code-sample').textContent || '';
+      try {
+        await navigator.clipboard.writeText(code);
+        status.textContent = '已复制代码';
+      } catch (err) {
+        status.textContent = '复制失败，请检查浏览器剪贴板权限';
+      }
     });
 
     renderProducts();
@@ -297,6 +317,25 @@ function createMockOpenAIServer(appUrl) {
       // Scenario 1: Basic conversational chat
       if (userText.includes('你好，请简单介绍')) {
         sendSSEText(res, '你好！我是 **PagePilot**，可以陪你日常对话，也能理解当前网页并替你完成查找、滚动、点击、填表和标签页管理等连续操作。');
+        return;
+      }
+
+      // Scenario 6: Unfocused webpage "复制代码" button (navigator.clipboard.writeText fallback bridge)
+      if (userText.includes('测试点击复制代码按钮')) {
+        if (toolResults.length === 0) {
+          sendSSEToolCalls(res, [{ id: 'clip_read_1', name: 'get_page_state', args: {} }]);
+          return;
+        }
+        if (toolResults.length === 1) {
+          const copyBtn = latestSnapshot?.interactiveElements?.find((e) => e.text.includes('复制代码'));
+          sendSSEToolCalls(res, [{
+            id: 'clip_click_1',
+            name: 'click_element',
+            args: { elementId: copyBtn.id, reason: '点击复制代码' },
+          }]);
+          return;
+        }
+        sendSSEText(res, '已成功点击「复制代码」并将代码写入系统剪贴板。');
         return;
       }
 
@@ -797,6 +836,53 @@ async function main() {
     await sp.getByRole('button', { name: '确认清空', exact: true }).click();
     await sp.getByText('暂无 Token 审计记录').waitFor({ timeout: 5000 });
     console.log('[PASS] Scenario 5b: Multi-dimension breakdown (model/provider/date/session) and clear audit verified!');
+
+    // Close settings modal and run Scenario 6: Copy Code button on unfocused webpage
+    await sp.getByRole('button', { name: '完成', exact: true }).click();
+    await sp.getByTitle('新建对话').click();
+    await sp.bringToFront();
+
+    // In --headless=new, background tabs may still report document.hasFocus()=true.
+    // Force the exact real-Chrome Side Panel rejection (NotAllowedError: Document is not focused.)
+    // on Clipboard.prototype.writeText so we prove our MAIN-world click hook intercepts the failure,
+    // relays through Background -> Side Panel to write the real OS clipboard, resolves the page's
+    // promise, and cleans itself up afterwards.
+    await appPage.evaluate(() => {
+      const proto = Object.getPrototypeOf(navigator.clipboard);
+      window.__origClipboardProtoWriteText = proto.writeText;
+      proto.writeText = async () => {
+        throw new DOMException('Document is not focused.', 'NotAllowedError');
+      };
+    });
+
+    await textarea.fill('测试点击复制代码按钮');
+    await textarea.press('Enter');
+    await sp.getByText('已成功点击「复制代码」并将代码写入系统剪贴板。').waitFor({ timeout: 15000 });
+
+    const copyStatus = (await appPage.locator('#copy-status').textContent())?.trim();
+    if (copyStatus !== '已复制代码') {
+      throw new Error(`Expected webpage copy status to be "已复制代码", got "${copyStatus}"`);
+    }
+    const hasLeftoverHook = await appPage.evaluate(() => {
+      const hasState = Boolean(window.__PAGEPILOT_CLIPBOARD_HOOK__);
+      const hasOwnPatch = Object.prototype.hasOwnProperty.call(navigator.clipboard, 'writeText');
+      const proto = Object.getPrototypeOf(navigator.clipboard);
+      if (window.__origClipboardProtoWriteText) {
+        proto.writeText = window.__origClipboardProtoWriteText;
+      }
+      return hasState || hasOwnPatch;
+    });
+    if (hasLeftoverHook) {
+      throw new Error('Expected MAIN-world clipboard hook to be cleanly torn down after click');
+    }
+    await context.grantPermissions(['clipboard-read'], { origin: webApp.url });
+    await appPage.bringToFront();
+    const realClipboardText = await appPage.evaluate(() => navigator.clipboard.readText());
+    const expectedCode = 'export async function runAgentTask(port) { return keepAlive(port, 20000); }';
+    if (realClipboardText !== expectedCode) {
+      throw new Error(`Real clipboard mismatch! expected "${expectedCode}", got "${realClipboardText}"`);
+    }
+    console.log('[PASS] Scenario 6: Unfocused webpage "复制代码" succeeded, wrote exact code to real system clipboard, and tore down MAIN hook cleanly!');
 
     console.log('\nALL E2E SCENARIOS PASSED!');
   } finally {

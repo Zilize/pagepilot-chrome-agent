@@ -110,7 +110,13 @@ export type ContentPortIncomingMessage =
 export type ContentScriptRequest =
   | { type: 'PING' }
   | { type: 'GET_PAGE_STATE'; maxElements?: number; maxTextChars?: number }
-  | { type: 'CLICK_ELEMENT'; elementId: number; reason?: string; showOverlay?: boolean }
+  | {
+      type: 'CLICK_ELEMENT';
+      elementId: number;
+      reason?: string;
+      showOverlay?: boolean;
+      clipboardNonce?: string;
+    }
   | {
       type: 'TYPE_TEXT';
       elementId: number;

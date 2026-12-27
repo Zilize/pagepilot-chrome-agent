@@ -8,6 +8,10 @@ import type {
   TabInfo,
 } from '../types/page';
 import { checkUrlInjectable } from '../shared/safety';
+import {
+  installClickClipboardFallbackMain,
+  teardownClickClipboardFallbackMain,
+} from './clipboardMainHook';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -312,6 +316,51 @@ export class BrowserBridge {
     request: ContentScriptRequest,
     tabId?: number,
   ): Promise<PageActionResult> {
+    if (request.type === 'CLICK_ELEMENT') {
+      const tab = await this.resolveTargetTab(tabId);
+      if (!tab || tab.id === undefined) {
+        throw new Error('未找到可操作的浏览器标签页。');
+      }
+      const nonce =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `pp_clip_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      let mainHookInstalled = false;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          world: 'MAIN',
+          func: installClickClipboardFallbackMain,
+          args: [nonce, 3000],
+        });
+        mainHookInstalled = true;
+      } catch {
+        // Non-fatal: proceed with regular click if MAIN-world injection is unavailable
+      }
+
+      try {
+        const { response } = await this.sendToActiveTab<PageActionResult>(
+          { ...request, clipboardNonce: nonce },
+          tab.id,
+        );
+        if (!response) {
+          return { ok: false, message: '页面脚本未返回结果。' };
+        }
+        return response;
+      } finally {
+        if (mainHookInstalled) {
+          await chrome.scripting
+            .executeScript({
+              target: { tabId: tab.id },
+              world: 'MAIN',
+              func: teardownClickClipboardFallbackMain,
+              args: [nonce],
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
     const { response } = await this.sendToActiveTab<PageActionResult>(request, tabId);
     if (!response) {
       return { ok: false, message: '页面脚本未返回结果。' };
